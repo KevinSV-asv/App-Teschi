@@ -20,7 +20,7 @@ enum class LoginPaso {
 
 data class AuthUiState(
     val paso: LoginPaso = LoginPaso.CREDENCIALES,
-    /** Usuario que escribió el alumno; sirve para saber si la CURP de "¿Olvidaste tu NIP?" es suya. */
+    /** Usuario que escribió el alumno; con él se cambia el NIP en "¿Olvidaste tu NIP?". */
     val usuario: String = "",
     /** Token temporal del SIIA (10 min) entre la contraseña y el NIP. */
     val tempToken: String = "",
@@ -32,8 +32,10 @@ data class AuthUiState(
     val cargando: Boolean = false,
     val mensajeCarga: String? = null,
     val errorLogin: String? = null,
+    /** Aviso del paso 1 (p. ej. "Te enviamos un enlace a …" de "¿Olvidaste tu contraseña?"). */
+    val mensajeLogin: String? = null,
     val errorNip: String? = null,
-    /** Aviso informativo del paso NIP (p. ej. "Te enviamos tu NIP a …"). */
+    /** Aviso informativo del paso NIP. */
     val mensajeNip: String? = null,
     val irAlDashboard: Boolean = false
 )
@@ -60,7 +62,7 @@ class AuthViewModel(
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(cargando = true, mensajeCarga = "Verificando en el SIIA…", errorLogin = null) }
+            _uiState.update { it.copy(cargando = true, mensajeCarga = "Verificando en el SIIA…", errorLogin = null, mensajeLogin = null) }
             when (val r = authRepository.iniciarSesion(usuarioLimpio, password)) {
                 is LoginResultado.RequiereNip -> _uiState.update {
                     it.copy(
@@ -123,19 +125,40 @@ class AuthViewModel(
         }
     }
 
-    fun recuperarNip(curp: String) {
+    /**
+     * "¿Olvidaste tu NIP?" (DEC-050): el SIIA ya no lo recupera por CURP, así que se crea uno
+     * nuevo autorizado con la [password] que el alumno escribió en el paso 1, y se entra con él.
+     */
+    fun restablecerNip(password: String, nuevoNip: String, confirmarNip: String) {
+        val error = when {
+            password.isBlank() -> SESION_VERIFICACION_PERDIDA
+            !NIP_VALIDO.matches(nuevoNip) -> "El NIP debe tener 4 dígitos"
+            nuevoNip != confirmarNip -> "Los NIP no coinciden"
+            else -> null
+        }
+        if (error != null) {
+            _uiState.update { it.copy(errorNip = error) }
+            return
+        }
+        pasoNip("Cambiando tu NIP…") { e ->
+            authRepository.restablecerNip(e.usuario, password, nuevoNip, confirmarNip, e.tempToken, e.cuentaPaso1)
+        }
+    }
+
+    /** "¿Olvidaste tu contraseña?" (API 2.4, DEC-050): el SIIA manda un enlace al correo institucional de la CURP. */
+    fun recuperarPassword(curp: String) {
         val limpia = curp.trim().uppercase()
         if (!CURP_VALIDA.matches(limpia)) {
-            _uiState.update { it.copy(errorNip = "La CURP debe tener 18 letras y números") }
+            _uiState.update { it.copy(errorLogin = "La CURP debe tener 18 letras y números", mensajeLogin = null) }
             return
         }
         viewModelScope.launch {
-            _uiState.update { it.copy(cargando = true, mensajeCarga = "Enviando tu NIP…", errorNip = null, mensajeNip = null) }
-            authRepository.recuperarNip(limpia, _uiState.value.usuario).fold(
-                onSuccess = { m -> _uiState.update { it.copy(cargando = false, mensajeCarga = null, mensajeNip = m) } },
+            _uiState.update { it.copy(cargando = true, mensajeCarga = "Enviando el enlace…", errorLogin = null, mensajeLogin = null) }
+            authRepository.recuperarPassword(limpia).fold(
+                onSuccess = { m -> _uiState.update { it.copy(cargando = false, mensajeCarga = null, mensajeLogin = m) } },
                 onFailure = { e ->
                     _uiState.update {
-                        it.copy(cargando = false, mensajeCarga = null, errorNip = e.message ?: "No se pudo recuperar tu NIP")
+                        it.copy(cargando = false, mensajeCarga = null, errorLogin = e.message ?: "No se pudo enviar el enlace.")
                     }
                 }
             )

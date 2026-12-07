@@ -73,4 +73,14 @@ class UserSessionTest {
         assertFalse(cuentaDePrueba("A").esAlumno)
         assertFalse(cuentaDePrueba("").esAlumno)
     }
+
+    @Test
+    fun `renovar el token conserva la cuenta y actualiza el vencimiento`() {
+        UserSession.establecer(cuentaDePrueba(), "token-viejo", 480, ahora = 1_000L)
+        UserSession.renovarToken("token-nuevo", 480, ahora = 5_000L)
+        assertEquals("token-nuevo", UserSession.token)
+        assertEquals(5_000L + 480 * 60_000L, UserSession.tokenExpiraEn)
+        assertEquals("2099000001", UserSession.matricula)
+        assertEquals("ALUMNO DE PRUEBA UNO", UserSession.nombreCompleto)
+    }
 }

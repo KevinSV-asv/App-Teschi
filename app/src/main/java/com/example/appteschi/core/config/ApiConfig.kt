@@ -3,14 +3,14 @@ package com.example.appteschi.core.config
 import java.net.URLEncoder
 
 /**
- * La app habla directo con la API oficial del SIIA (v1.2) desde el 12/10/2026
- * (DEC-043): ya no hay backend propio (AppTeschi.Api), ni URL configurable, ni
- * Tailscale. Es una URL pública por HTTPS.
+ * La app habla directo con la API oficial del SIIA desde el 12/10/2026 (DEC-043):
+ * ya no hay backend propio (AppTeschi.Api), ni URL configurable, ni Tailscale. Es
+ * una URL pública por HTTPS. Desde el 03/12/2026 sigue la versión 2.4.0 (DEC-050).
  */
 object ApiConfig {
     const val SIIA_BASE_URL = "https://siia.teschi.edu.mx/Teschi/api"
 
-    /** Portal web del SIIA: lo que la API no permite, como cambiar la contraseña. */
+    /** Portal web del SIIA: ahí se termina de restablecer la contraseña con el enlace del correo. */
     const val SIIA_PORTAL_URL = "https://siia.teschi.edu.mx/Teschi/"
 }
 
@@ -24,8 +24,17 @@ class SiiaEndpoints(base: String = ApiConfig.SIIA_BASE_URL) {
     /** POST { usuario, password } → requiereNip + tempToken (10 min). */
     val login = "$raiz/login.ashx"
 
-    /** POST { accion: verificar | configurar | recuperar | cambiar, … }. */
+    /** POST { accion: verificar | configurar, … }. `recuperar` está deshabilitado en el SIIA (DEC-050). */
     val nip = "$raiz/nip.ashx"
+
+    /** POST { usuario, password, nipActual?, nuevoNip, confirmarNip } → token renovado (480 min). */
+    val cambioNip = "$raiz/cambio-nip.ashx"
+
+    /** POST { usuario, passwordActual, nuevoPassword, confirmarPassword } (API 2.4, DEC-050). */
+    val cambiarPassword = "$raiz/cambiar-password.ashx"
+
+    /** POST { curp } → el SIIA manda al correo institucional un enlace de 20 min para crear otra contraseña (API 2.4, DEC-050). */
+    val recuperarPassword = "$raiz/recuperar-password.ashx"
 
     /** GET con Bearer; sin periodo, el SIIA usa el actual. */
     fun calificacionesParciales(periodo: String?): String = conPeriodo("$raiz/calificaciones/parciales.ashx", periodo)

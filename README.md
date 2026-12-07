@@ -4,19 +4,18 @@ App Android para los alumnos del **Tecnológico de Estudios Superiores de Chimal
 
 La app se conecta directamente a la API oficial del SIIA por HTTPS. No necesita servidor propio ni base de datos.
 
-**Versión actual:** 2.4 (noviembre de 2026). Desarrollada por un equipo de dos integrantes.
+**Versión actual:** 2.6 (diciembre de 2026), con la API del SIIA 2.4.0. Desarrollada por un equipo de dos integrantes.
 
 ## Módulos
 
 | Módulo | Qué hace | Estado |
 |---|---|---|
-| Inicio de sesión | Contraseña y NIP de 4 dígitos del SIIA; crear y recuperar el NIP. Solo para alumnos | ✅ |
+| Inicio de sesión | Contraseña y NIP de 4 dígitos del SIIA; crear el NIP o reemplazarlo si se olvidó, y recuperar la contraseña por correo. Solo para alumnos | ✅ |
 | Inicio | Datos del alumno y resumen del periodo actual | ✅ |
 | Tira de materias | Materias, docentes y grupo del periodo | ✅ |
 | Calificaciones | Parciales y finales (1ra y 2da vuelta) por periodo | ✅ |
 | Kardex | Historial completo por semestre, créditos, promedios y descarga del PDF oficial | ✅ |
-| Mi perfil | Foto de perfil, datos del alumno y cambio de NIP | ✅ |
-| Cambio de contraseña | El formulario está listo, pero la API del SIIA aún no lo permite: lleva al portal | ⏳ |
+| Mi perfil | Foto de perfil, datos del alumno y cambio de NIP y de contraseña | ✅ |
 | Reinscripción e Intersemestral | Pantallas en construcción: la API del SIIA aún no tiene estos datos | ⏳ |
 
 La foto de perfil se guarda solo en el teléfono, porque la API no permite subirla.
@@ -40,7 +39,7 @@ Abre el proyecto en Android Studio, o desde la terminal:
 
 El APK queda en `app/build/outputs/apk/debug/app-debug.apk`. No hace falta configurar llaves ni servidores. Para entrar a la app se necesita una cuenta de alumno del SIIA.
 
-La calidad se verifica con 155 pruebas automáticas y en emulador contra un SIIA simulado con datos ficticios.
+La calidad se verifica con 175 pruebas automáticas y en emulador contra un SIIA simulado con datos ficticios.
 
 ## Estructura
 

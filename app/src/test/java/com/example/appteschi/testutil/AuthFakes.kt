@@ -5,6 +5,7 @@ import com.example.appteschi.data.FotoPerfilStore
 import com.example.appteschi.service.CalificacionesFinales
 import com.example.appteschi.service.CalificacionesParciales
 import com.example.appteschi.service.CalificacionesSiiaApi
+import com.example.appteschi.service.CambioNip
 import com.example.appteschi.service.DatosKardex
 import com.example.appteschi.service.EstatusKardex
 import com.example.appteschi.service.EstatusParcial
@@ -45,8 +46,10 @@ fun sesionDePrueba(tipo: String = "E") = SesionSiia(token = "token-de-prueba", e
 class FakeSiiaAuthService(
     private val resultado: SiiaLoginResultado = SiiaLoginResultado.Error("Usuario o password incorrectos."),
     private val resultadoNip: SiiaNipResultado = SiiaNipResultado.Error("no configurado"),
-    private val resultadoRecuperar: Result<String> = Result.success("Te enviamos tu NIP a a***o@teschi.edu.mx"),
-    private val resultadoCambiar: Result<String> = Result.success("Tu NIP se actualizó.")
+    private val resultadoCambiar: Result<CambioNip> = Result.success(CambioNip("Tu NIP se actualizó.", "token-renovado", 480)),
+    private val resultadoCambiarPassword: Result<String> = Result.success("Contraseña actualizada correctamente."),
+    private val resultadoRecuperarPassword: Result<String> =
+        Result.success("Te enviamos un enlace a a***o@teschi.edu.mx para crear una nueva contraseña. Vence en 20 minutos.")
 ) : SiiaAuthService {
     var llamadas = 0
         private set
@@ -62,9 +65,21 @@ class FakeSiiaAuthService(
         private set
     var ultimaCurp: String? = null
         private set
-    var ultimoUsuarioRecuperar: String? = null
+    var llamadasCambiarPassword = 0
         private set
-    var ultimoTokenCambiar: String? = null
+    var ultimoUsuarioPassword: String? = null
+        private set
+    var ultimaPasswordActual: String? = null
+        private set
+    var ultimoNuevoPassword: String? = null
+        private set
+    var llamadasCambiar = 0
+        private set
+    var ultimoUsuarioCambiar: String? = null
+        private set
+    var ultimaPasswordCambiar: String? = null
+        private set
+    var ultimoNipActualCambiar: String? = null
         private set
 
     override suspend fun login(usuario: String, password: String): SiiaLoginResultado {
@@ -88,14 +103,24 @@ class FakeSiiaAuthService(
         return resultadoNip
     }
 
-    override suspend fun recuperarNip(curp: String, usuario: String): Result<String> {
-        ultimaCurp = curp
-        ultimoUsuarioRecuperar = usuario
-        return resultadoRecuperar
+    override suspend fun cambiarPassword(usuario: String, passwordActual: String, nuevoPassword: String, confirmarPassword: String): Result<String> {
+        llamadasCambiarPassword++
+        ultimoUsuarioPassword = usuario
+        ultimaPasswordActual = passwordActual
+        ultimoNuevoPassword = nuevoPassword
+        return resultadoCambiarPassword
     }
 
-    override suspend fun cambiarNip(token: String, nipActual: String, nuevoNip: String, confirmarNip: String): Result<String> {
-        ultimoTokenCambiar = token
+    override suspend fun recuperarPassword(curp: String): Result<String> {
+        ultimaCurp = curp
+        return resultadoRecuperarPassword
+    }
+
+    override suspend fun cambiarNip(usuario: String, password: String, nipActual: String?, nuevoNip: String, confirmarNip: String): Result<CambioNip> {
+        llamadasCambiar++
+        ultimoUsuarioCambiar = usuario
+        ultimaPasswordCambiar = password
+        ultimoNipActualCambiar = nipActual
         ultimoNuevoNip = nuevoNip
         return resultadoCambiar
     }

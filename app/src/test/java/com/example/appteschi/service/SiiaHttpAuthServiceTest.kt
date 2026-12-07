@@ -140,36 +140,142 @@ class SiiaHttpAuthServiceTest {
     }
 
     @Test
-    fun `recuperar NIP muestra el correo solo si la CURP es de quien inicia sesion`() = runTest {
-        responde(200, """{ "ok": true, "usuario": "2099000001", "correo": "a***o@teschi.edu.mx" }""")
-        assertEquals("Te enviamos tu NIP a a***o@teschi.edu.mx", servicio.recuperarNip("xxxx010101hdfxxx09", "2099000001").getOrThrow())
-        val cuerpo = JSONObject(siia.takeRequest().body.readUtf8())
-        assertEquals("recuperar", cuerpo.getString("accion"))
-        assertEquals("XXXX010101HDFXXX09", cuerpo.getString("curp"))
+    fun `cambiar contrasena usa su endpoint con usuario y contrasena actual, sin Bearer`() = runTest {
+        responde(200, """{ "ok": true, "mensaje": "Contraseña actualizada correctamente.", "usuario": "2099000001", "tipoUsuario": "E", "codigo": "DAE" }""")
+        val r = servicio.cambiarPassword("2099000001", "actual-1", "nueva-123", "nueva-123").getOrThrow()
+        assertEquals("Contraseña actualizada correctamente.", r)
+        val peticion = siia.takeRequest()
+        assertEquals("POST", peticion.method)
+        assertEquals("/Teschi/api/cambiar-password.ashx", peticion.path)
+        assertNull(peticion.getHeader("Authorization"))
+        val cuerpo = JSONObject(peticion.body.readUtf8())
+        assertEquals("2099000001", cuerpo.getString("usuario"))
+        assertEquals("actual-1", cuerpo.getString("passwordActual"))
+        assertEquals("nueva-123", cuerpo.getString("nuevoPassword"))
+        assertEquals("nueva-123", cuerpo.getString("confirmarPassword"))
+        assertEquals(false, cuerpo.has("nuevoUsuario"))
+    }
 
-        responde(200, """{ "ok": true, "usuario": "2099000002", "correo": "o***o@teschi.edu.mx" }""")
+    @Test
+    fun `cambiar contrasena explica cada rechazo del SIIA`() = runTest {
+        responde(401, """{ "ok": false, "mensaje": "La contraseña actual es incorrecta." }""")
         assertEquals(
-            "Si la CURP es correcta, el SIIA envió tu NIP a tu correo institucional.",
-            servicio.recuperarNip("XXXX010101HDFXXX09", "2099000001").getOrThrow()
+            "La contraseña actual es incorrecta.",
+            servicio.cambiarPassword("2099000001", "mala", "nueva-123", "nueva-123").exceptionOrNull()!!.message
+        )
+        responde(401, "<html>Error</html>")
+        assertEquals(
+            "La contraseña actual no es correcta.",
+            servicio.cambiarPassword("2099000001", "mala", "nueva-123", "nueva-123").exceptionOrNull()!!.message
+        )
+        responde(422, "")
+        assertTrue(servicio.cambiarPassword("2099000001", "actual-1", "corta", "corta").exceptionOrNull()!!.message!!.contains("al menos 6"))
+        responde(429, "")
+        assertEquals(
+            "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
+            servicio.cambiarPassword("2099000001", "actual-1", "nueva-123", "nueva-123").exceptionOrNull()!!.message
+        )
+        responde(200, """{ "ok": false, "mensaje": "La confirmación no coincide." }""")
+        assertEquals(
+            "La confirmación no coincide.",
+            servicio.cambiarPassword("2099000001", "actual-1", "nueva-123", "nueva-123").exceptionOrNull()!!.message
         )
     }
 
     @Test
-    fun `cambiar NIP manda el token como Bearer`() = runTest {
-        responde(200, """{ "ok": true, "mensaje": "NIP actualizado correctamente." }""")
-        val r = servicio.cambiarNip("token-final", "1234", "5678", "5678")
-        assertEquals("NIP actualizado correctamente.", r.getOrThrow())
+    fun `recuperar contrasena manda la CURP y dice a que correo llego el enlace`() = runTest {
+        responde(200, """{ "ok": true, "mensaje": "Se ha enviado el enlace.", "correoEnmascarado": "a***o@teschi.edu.mx", "expiraEnMinutos": 20 }""")
+        assertEquals(
+            "Te enviamos un enlace a a***o@teschi.edu.mx para crear una nueva contraseña. Vence en 20 minutos.",
+            servicio.recuperarPassword(" xxxx010101hdfxxx09 ").getOrThrow()
+        )
         val peticion = siia.takeRequest()
-        assertEquals("Bearer token-final", peticion.getHeader("Authorization"))
-        val cuerpo = JSONObject(peticion.body.readUtf8())
-        assertEquals("cambiar", cuerpo.getString("accion"))
-        assertEquals("1234", cuerpo.getString("nipActual"))
+        assertEquals("/Teschi/api/recuperar-password.ashx", peticion.path)
+        assertNull(peticion.getHeader("Authorization"))
+        assertEquals("XXXX010101HDFXXX09", JSONObject(peticion.body.readUtf8()).getString("curp"))
+
+        responde(200, """{ "ok": true, "mensaje": "Se ha enviado el enlace." }""")
+        assertEquals("Se ha enviado el enlace.", servicio.recuperarPassword("XXXX010101HDFXXX09").getOrThrow())
     }
 
     @Test
-    fun `cambiar NIP con el actual incorrecto falla con el mensaje del SIIA`() = runTest {
-        responde(401, """{ "ok": false, "mensaje": "El NIP actual no es correcto." }""")
-        val r = servicio.cambiarNip("token-final", "0000", "5678", "5678")
-        assertEquals("El NIP actual no es correcto.", r.exceptionOrNull()!!.message)
+    fun `recuperar contrasena explica cada rechazo del SIIA`() = runTest {
+        responde(404, "")
+        assertEquals(
+            "No hay una cuenta con correo activo para esa CURP. Acude a Servicios Escolares.",
+            servicio.recuperarPassword("XXXX010101HDFXXX09").exceptionOrNull()!!.message
+        )
+        responde(429, """{ "ok": false, "mensaje": "Límite de solicitudes excedido." }""")
+        assertEquals("Límite de solicitudes excedido.", servicio.recuperarPassword("XXXX010101HDFXXX09").exceptionOrNull()!!.message)
+    }
+
+    @Test
+    fun `cambiar NIP autoriza con usuario y contrasena en su endpoint, sin Bearer`() = runTest {
+        responde(200, """{ "ok": true, "mensaje": "NIP actualizado correctamente.", "token": "token-renovado", "expiraEnMinutos": 480 }""")
+        val r = servicio.cambiarNip("2099000001", "secreto", "1234", "5678", "5678").getOrThrow()
+        assertEquals("NIP actualizado correctamente.", r.mensaje)
+        assertEquals("token-renovado", r.token)
+        assertEquals(480, r.expiraEnMinutos)
+        val peticion = siia.takeRequest()
+        assertEquals("POST", peticion.method)
+        assertEquals("/Teschi/api/cambio-nip.ashx", peticion.path)
+        assertEquals(null, peticion.getHeader("Authorization"))
+        val cuerpo = JSONObject(peticion.body.readUtf8())
+        assertEquals("2099000001", cuerpo.getString("usuario"))
+        assertEquals("secreto", cuerpo.getString("password"))
+        assertEquals("1234", cuerpo.getString("nipActual"))
+        assertEquals("5678", cuerpo.getString("nuevoNip"))
+        assertEquals("5678", cuerpo.getString("confirmarNip"))
+        assertEquals(false, cuerpo.has("accion"))
+    }
+
+    @Test
+    fun `sin NIP actual no manda ese campo`() = runTest {
+        responde(200, """{ "ok": true, "token": "token-renovado" }""")
+        servicio.cambiarNip("2099000001", "secreto", null, "5678", "5678").getOrThrow()
+        assertEquals(false, JSONObject(siia.takeRequest().body.readUtf8()).has("nipActual"))
+    }
+
+    @Test
+    fun `una respuesta sin ok ni token tambien es exito`() = runTest {
+        responde(200, """{ "mensaje": "Listo." }""")
+        val r = servicio.cambiarNip("2099000001", "secreto", null, "5678", "5678").getOrThrow()
+        assertEquals("Listo.", r.mensaje)
+        assertEquals(null, r.token)
+    }
+
+    @Test
+    fun `una contrasena o NIP incorrectos fallan con el mensaje del SIIA`() = runTest {
+        responde(401, """{ "ok": false, "mensaje": "Usuario o password incorrectos." }""")
+        val r = servicio.cambiarNip("2099000001", "mala", null, "5678", "5678")
+        assertEquals("Usuario o password incorrectos.", r.exceptionOrNull()!!.message)
+    }
+
+    @Test
+    fun `si el SIIA no explica el rechazo se da un mensaje claro`() = runTest {
+        responde(401, "<html>Error</html>")
+        assertEquals(
+            "La contraseña o el NIP actual no son correctos.",
+            servicio.cambiarNip("2099000001", "mala", null, "5678", "5678").exceptionOrNull()!!.message
+        )
+        responde(429, "")
+        assertEquals(
+            "Demasiados intentos. Espera un momento e inténtalo de nuevo.",
+            servicio.cambiarNip("2099000001", "mala", null, "5678", "5678").exceptionOrNull()!!.message
+        )
+        responde(500, "<html>Error</html>")
+        assertEquals(
+            "No se pudo cambiar tu NIP.",
+            servicio.cambiarNip("2099000001", "secreto", null, "5678", "5678").exceptionOrNull()!!.message
+        )
+    }
+
+    @Test
+    fun `ok falso con 200 no cuenta como cambio`() = runTest {
+        responde(200, """{ "ok": false, "mensaje": "Los NIP no coinciden." }""")
+        assertEquals(
+            "Los NIP no coinciden.",
+            servicio.cambiarNip("2099000001", "secreto", null, "5678", "5678").exceptionOrNull()!!.message
+        )
     }
 }

@@ -1,6 +1,6 @@
 # Reglas y Arquitectura del Proyecto AppTESCHI
 
-> Fuente de verdad técnica. Actualizada el 02/11/2026 (DEC-048). Desde DEC-043 la app habla directo con la API oficial del SIIA; el backend `AppTeschi.Api` y `AppTeschiDB` quedan solo como histórico.
+> Fuente de verdad técnica. Actualizada el 03/12/2026 (DEC-050). Desde DEC-043 la app habla directo con la API oficial del SIIA; el backend `AppTeschi.Api` y `AppTeschiDB` quedan solo como histórico.
 > **Relacionado con:** [[MAPA_PROYECTO]], [[2FA_Login]], [[API_SIIA_Oficial]], [[DECISIONES_TECNICAS]]
 
 ---
@@ -11,7 +11,7 @@
 |---|---|
 | App | Kotlin 2.0 · Jetpack Compose (Material3, BOM 2024.12) · MVVM · Navigation Compose 2.8 · `core-splashscreen` · `minSdk 24` / `targetSdk 35` |
 | Red (app) | OkHttp 4.12 a través de `service/ClienteHttp.kt` (errores de red traducidos, DEC-033); JSON con `org.json` |
-| Fuente de datos | API oficial del SIIA v1.2 (`https://siia.teschi.edu.mx/Teschi/api`): `login.ashx`, `nip.ashx`, `calificaciones/parciales.ashx`, `finales.ashx`, `kardex.ashx` y `kardex-pdf.ashx` (DEC-043, DEC-044) |
+| Fuente de datos | API oficial del SIIA v2.4.0 (`https://siia.teschi.edu.mx/Teschi/api`): `login.ashx`, `nip.ashx`, `cambio-nip.ashx`, `cambiar-password.ashx`, `recuperar-password.ashx`, `calificaciones/parciales.ashx`, `finales.ashx`, `kardex.ashx` y `kardex-pdf.ashx` (DEC-043, DEC-044, DEC-050) |
 | Sesión (app) | Token final del SIIA (480 min) + datos de la cuenta en `UserSession` (SharedPreferences fuera del respaldo) |
 | Pruebas | JUnit 4 · `kotlinx-coroutines-test` · MockWebServer (SIIA simulado) |
 | Histórico, sin uso | `AppTeschi.Api` (Node.js + Express), SQL Server `AppTeschiDB`, servidor Ubuntu con Tailscale (DEC-031), correo por Microsoft Graph (DEC-034) |
@@ -21,7 +21,10 @@
 ```
 App Android ──HTTPS──► API oficial del SIIA
                         ├─ POST login.ashx                  (usuario + contraseña → tempToken)
-                        ├─ POST nip.ashx                    (verificar / configurar / recuperar / cambiar NIP → token)
+                        ├─ POST nip.ashx                    (verificar / configurar NIP → token)
+                        ├─ POST cambio-nip.ashx             (cambiar NIP con usuario y contraseña → token renovado)
+                        ├─ POST cambiar-password.ashx       (cambiar contraseña con usuario y contraseña actual)
+                        ├─ POST recuperar-password.ashx     (CURP → enlace al correo institucional, 20 min)
                         ├─ GET  calificaciones/parciales.ashx (Bearer token)
                         ├─ GET  calificaciones/finales.ashx   (Bearer token)
                         ├─ GET  calificaciones/kardex.ashx    (Bearer token)
@@ -30,7 +33,7 @@ App Android ──HTTPS──► API oficial del SIIA
 
 - No hay servidor propio ni base de datos: todo lo que muestra la app sale del SIIA, salvo la foto de perfil, que solo existe en el teléfono (DEC-048).
 - Solo entran alumnos (`tipo = E`); docentes y administrativos quedan para después.
-- Lo que el SIIA no expone se dice con claridad: Reinscripción e Intersemestral muestran "Estamos trabajando en este apartado", y el cambio de contraseña lleva al portal. Nada simula funcionar.
+- Lo que el SIIA no expone se dice con claridad: Reinscripción e Intersemestral muestran "Estamos trabajando en este apartado". Nada simula funcionar.
 - La app valida lo que puede antes de llamar (NIP de 4 dígitos, CURP de 18), pero el SIIA es quien decide.
 
 ## Paleta de colores institucionales
@@ -71,7 +74,7 @@ App Android ──HTTPS──► API oficial del SIIA
 | Calificaciones | `CalificacionesViewModel` | `Routes.CALIFICACIONES` | `calificaciones/parciales.ashx` y `finales.ashx` |
 | Reinscripción (con Intersemestral dentro) | `ReinscripcionScreen` | `Routes.REINSCRIPCION` | — (en construcción) |
 | Kardex | `KardexViewModel` / `KardexScreen` | `Routes.KARDEX` | `calificaciones/kardex.ashx` y `kardex-pdf.ashx` |
-| Perfil del alumno | `PerfilAlumnoViewModel` | `Routes.PERFIL_ALUMNO` | Sesión + `login.ashx` (autorizar) + `nip.ashx` (`cambiar`) |
+| Perfil del alumno | `PerfilAlumnoViewModel` | `Routes.PERFIL_ALUMNO` | Sesión + `cambio-nip.ashx` + `cambiar-password.ashx` |
 
 ## Convenciones
 

@@ -1,6 +1,6 @@
 # Guía de Postman — AppTESCHI
 
-- **Actualizado:** 02/11/2026: colección nueva del flujo de la app con la API 1.2 (DEC-044).
+- **Actualizado:** 05/11/2026: peticiones de cambio de NIP (DEC-049).
 
 - **Relacionado con:** [[API_SIIA_Oficial]], [[2FA_Login]], [[00_ARQUITECTURA_API]]
 
@@ -8,7 +8,7 @@
 
 ## Colección de la app: `SIIA_Alumno.postman_collection.json`
 
-Está en esta misma carpeta. Es exactamente lo que hace la app contra el SIIA, solo consulta y no trae secretos. **Es la que se usa.**
+Está en esta misma carpeta. Es exactamente lo que hace la app contra el SIIA y no trae secretos. De la 1 a la 8 solo consultan; **la 9 cambia tu NIP real** y se salta sola salvo que lo confirmes. **Es la que se usa.**
 
 ### Cómo usarla
 
@@ -27,6 +27,13 @@ Está en esta misma carpeta. Es exactamente lo que hace la app contra el SIIA, s
 | 5 | **Kardex** | `GET /calificaciones/kardex.ashx` | Bearer |
 | 6 | **Kardex PDF (como la app)** | `GET /calificaciones/kardex-pdf.ashx?base64=1` | Bearer |
 | 7 | **Kardex PDF (archivo)** | `GET /calificaciones/kardex-pdf.ashx` | Bearer |
+| 8 | **Cambio de NIP: comprobar sin cambiar nada** | `POST /cambio-nip.ashx` | No (usa `usuario` y `password`) |
+| 9 | **Cambiar NIP** ⚠️ cambia tu NIP real | `POST /cambio-nip.ashx` | No (usa `usuario` y `password`) |
+
+### Probar el cambio de NIP
+
+- **Sin riesgo, la 8:** manda dos NIP distintos, así que el SIIA debe rechazarla (400 o 422) y tu NIP no cambia.
+- **De verdad, la 9:** llena `nuevo_nip` y pon `confirmar_cambio_nip` = `SI`. Cambia tu NIP también en el portal del SIIA. Al terminar guarda el token renovado y el NIP nuevo en las variables, y borra la confirmación. Para regresar a tu NIP anterior, vuelve a correrla con ese valor.
 
 > ⚠️ Las respuestas traen datos reales (la 5 incluye la CURP): no las pegues en el repositorio ni en la bóveda (DEC-032). Tampoco exportes la colección con tus valores llenos.
 

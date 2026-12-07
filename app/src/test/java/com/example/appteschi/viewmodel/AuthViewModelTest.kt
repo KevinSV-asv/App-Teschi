@@ -3,6 +3,7 @@ package com.example.appteschi.viewmodel
 import com.example.appteschi.data.UserSession
 import com.example.appteschi.data.repository.AuthRepository
 import com.example.appteschi.data.repository.MENSAJE_SOLO_ALUMNOS
+import com.example.appteschi.data.repository.NIP_CAMBIADO_SIN_ENTRAR
 import com.example.appteschi.service.SiiaLoginResultado
 import com.example.appteschi.service.SiiaNipResultado
 import com.example.appteschi.testutil.FakeSiiaAuthService
@@ -168,20 +169,94 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun `recuperar NIP valida la CURP y manda el usuario que inicio sesion`() = runTest {
+    fun `olvide mi NIP cambia el NIP con la contrasena del paso 1 y entra con el nuevo`() = runTest {
+        val siia = FakeSiiaAuthService(pideNip, resultadoNip = SiiaNipResultado.Sesion(sesionDePrueba()))
+        val vm = viewModel(siia)
+        vm.validarCredenciales("2099000001", "secreta")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        vm.restablecerNip("secreta", "5678", "5678")
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, siia.llamadasCambiar)
+        assertEquals("2099000001", siia.ultimoUsuarioCambiar)
+        assertEquals("secreta", siia.ultimaPasswordCambiar)
+        assertNull(siia.ultimoNipActualCambiar)
+        assertEquals("temp-1", siia.ultimoTempToken)
+        assertEquals("5678", siia.ultimoNip)
+        assertTrue(vm.uiState.value.irAlDashboard)
+    }
+
+    @Test
+    fun `olvide mi NIP valida antes de llamar al SIIA`() = runTest {
         val siia = FakeSiiaAuthService(pideNip)
         val vm = viewModel(siia)
         vm.validarCredenciales("2099000001", "secreta")
         dispatcher.scheduler.advanceUntilIdle()
 
-        vm.recuperarNip("CORTA")
-        assertEquals("La CURP debe tener 18 letras y números", vm.uiState.value.errorNip)
+        vm.restablecerNip("secreta", "56", "56")
+        assertEquals("El NIP debe tener 4 dígitos", vm.uiState.value.errorNip)
+        vm.restablecerNip("secreta", "5678", "8765")
+        assertEquals("Los NIP no coinciden", vm.uiState.value.errorNip)
+        vm.restablecerNip("", "5678", "5678")
+        assertEquals(SESION_VERIFICACION_PERDIDA, vm.uiState.value.errorNip)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, siia.llamadasCambiar)
+    }
 
-        vm.recuperarNip("xxxx010101hdfxxx09")
+    @Test
+    fun `si el SIIA rechaza el cambio de NIP no se intenta entrar`() = runTest {
+        val siia = FakeSiiaAuthService(pideNip, resultadoCambiar = Result.failure(IllegalStateException("Demasiados intentos.")))
+        val vm = viewModel(siia)
+        vm.validarCredenciales("2099000001", "secreta")
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.restablecerNip("secreta", "5678", "5678")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("Demasiados intentos.", vm.uiState.value.errorNip)
+        assertEquals(0, siia.llamadasNip)
+        assertFalse(vm.uiState.value.irAlDashboard)
+    }
+
+    @Test
+    fun `si el NIP cambio pero no se pudo entrar se explica que ya cambio`() = runTest {
+        val siia = FakeSiiaAuthService(pideNip, resultadoNip = SiiaNipResultado.Error("Token expirado."))
+        val vm = viewModel(siia)
+        vm.validarCredenciales("2099000001", "secreta")
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.restablecerNip("secreta", "5678", "5678")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(NIP_CAMBIADO_SIN_ENTRAR, vm.uiState.value.errorNip)
+    }
+
+    @Test
+    fun `olvide mi contrasena valida la CURP y muestra a donde llego el enlace`() = runTest {
+        val siia = FakeSiiaAuthService()
+        val vm = viewModel(siia)
+
+        vm.recuperarPassword("CORTA")
+        assertEquals("La CURP debe tener 18 letras y números", vm.uiState.value.errorLogin)
+        assertNull(siia.ultimaCurp)
+
+        vm.recuperarPassword("xxxx010101hdfxxx09")
         dispatcher.scheduler.advanceUntilIdle()
         assertEquals("XXXX010101HDFXXX09", siia.ultimaCurp)
-        assertEquals("2099000001", siia.ultimoUsuarioRecuperar)
-        assertEquals("Te enviamos tu NIP a a***o@teschi.edu.mx", vm.uiState.value.mensajeNip)
+        assertNull(vm.uiState.value.errorLogin)
+        assertEquals(
+            "Te enviamos un enlace a a***o@teschi.edu.mx para crear una nueva contraseña. Vence en 20 minutos.",
+            vm.uiState.value.mensajeLogin
+        )
+        assertEquals(0, siia.llamadas)
+    }
+
+    @Test
+    fun `si el SIIA no encuentra la CURP se muestra su mensaje`() = runTest {
+        val siia = FakeSiiaAuthService(resultadoRecuperarPassword = Result.failure(IllegalStateException("No existe cuenta para esa CURP.")))
+        val vm = viewModel(siia)
+        vm.recuperarPassword("XXXX010101HDFXXX09")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("No existe cuenta para esa CURP.", vm.uiState.value.errorLogin)
+        assertNull(vm.uiState.value.mensajeLogin)
+        assertFalse(vm.uiState.value.cargando)
     }
 
     @Test

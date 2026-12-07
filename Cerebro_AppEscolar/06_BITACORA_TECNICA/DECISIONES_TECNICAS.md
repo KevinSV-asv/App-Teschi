@@ -611,7 +611,7 @@
 ## DEC-047 — "Seguridad de la Cuenta" en Mi perfil, con el diseño del portal del SIIA
 
 - **Fecha:** 02/11/2026
-- **Vigencia:** ✅ Vigente. Desde DEC-048 sí se puede cambiar la foto, y se quitó la insignia "SIIA · Sesión activa".
+- **Vigencia:** ✅ Vigente. Desde DEC-048 sí se puede cambiar la foto, y se quitó la insignia "SIIA · Sesión activa". Desde DEC-049 el NIP se cambia con `cambio-nip.ashx`, ya sin la comprobación previa con `login.ashx`.
 - **Por qué:** pedido del alumno, con capturas del portal del SIIA: "necesito que metas eso en mi perfil, ya que lo que se tiene actualmente esta horrible". Las capturas traen datos reales: no se versionan.
 - **Decisión:** nuevo diseño de Mi perfil: encabezado verde con el alumno, correo, "Seguridad de la Cuenta" con selector Ver todo / Solo contraseña / Solo NIP, una tarjeta por formulario con requisitos, y cerrar sesión.
 - **NIP — funciona:** `nip.ashx` (`cambiar`) no pide la contraseña, pero el diseño la pide "para autorizar". Para que el campo sea real, antes se comprueba con `login.ashx`; si es incorrecta, no se intenta cambiar el NIP.
@@ -644,3 +644,59 @@
 - **Alternativa descartada:** agregar una librería de imágenes: basta con lo que trae Android.
 - **Sin cambio:** tomar la foto con la cámara no se incluyó; solo se elige de la galería.
 - **Verificado:** 155/155 pruebas y recorrido en emulador con imágenes ficticias (detalle en v0.39). No depende del SIIA, así que no queda nada por comprobar con una cuenta real, salvo probarla en un teléfono físico.
+
+---
+
+## DEC-049 — El NIP se cambia con `cambio-nip.ashx`, autorizando con la contraseña
+
+- **Fecha:** 05/11/2026
+- **Vigencia:** ✅ Vigente.
+- **Modifica:** DEC-047 (comprobaba la contraseña con `login.ashx` y cambiaba con `nip.ashx`).
+- **Por qué:** pedido del alumno: integrar las APIs nuevas de Swagger, primero en Postman y después en la app. La especificación (modificada el 04/11/2026, sigue diciendo v1.2.0) agregó `POST /cambio-nip.ashx`, su alias `POST /cambiar-nip.ashx` y el esquema `CambioNipRequest`. No cambió nada más: **sigue sin haber** endpoints de cambio de contraseña, reinscripción, intersemestral ni foto.
+- **Decisión:** Mi perfil usa la forma de autorización del SIIA con **usuario y contraseña**.
+  - La contraseña es obligatoria. El NIP actual es **opcional**, como en el portal ("Si ya cuentas con uno"): el SIIA lo permite para quien lo olvidó.
+  - Va sin `Authorization`: con Bearer el SIIA exigiría `nipActual`.
+  - No pasa por el cliente que cierra la sesión: un 401 aquí es contraseña o NIP incorrecto.
+  - El SIIA devuelve un **token renovado de 480 min** que sustituye al de la sesión (`UserSession.renovarToken`).
+- **Alternativas descartadas:**
+  - Bearer + `nipActual`: obligaría a recordar el NIP y haría que el campo de contraseña del diseño no sirviera.
+  - Usuario + `nipActual`, sin contraseña: el diseño pide la contraseña para autorizar.
+  - Alias `cambiar-nip.ashx`: hace lo mismo.
+  - Restablecer el NIP con la contraseña desde el login: no se agregó, para no debilitar el segundo paso de entrada. **Se adoptó después en DEC-050**, cuando el SIIA deshabilitó recuperar el NIP por CURP.
+- **Observación para la escuela:** según la especificación, **con solo la contraseña se puede cambiar el NIP y recibir un token**, así que el NIP no protege a quien ya tiene la contraseña. `recuperar` en cambio exige CURP y envía el NIP al correo. No se puede resolver desde la app.
+- **Verificado:**
+  - 162/162 pruebas.
+  - Colección de Postman con Newman contra un SIIA falso: 30/30 sin confirmar (la 9 se salta y el NIP no cambia) y 34/34 con confirmación.
+  - Emulador contra ese SIIA falso, que invalida el token anterior al cambiar: contraseña incorrecta, cambio sin NIP actual, Kardex con el token renovado y reabrir la app sin volver al login.
+  - SIIA real, sin credenciales: los dos endpoints existen y responden "El nuevo NIP es requerido".
+- **⏳ Sin verificar con datos reales:** falta confirmar con una cuenta qué responde el SIIA real. Si manda el NIP actual incorrecto junto con la contraseña correcta, la especificación no dice cuál manda.
+
+---
+
+## DEC-050 — API del SIIA 2.4.0: cambio y recuperación de contraseña; "¿Olvidaste tu NIP?" sin CURP
+
+- **Fecha:** 03/12/2026
+- **Vigencia:** ✅ Vigente.
+- **Modifica:** DEC-047 (la contraseña se cambiaba en el portal) y DEC-049 (descartaba restablecer el NIP desde el login).
+- **Por qué:** el alumno entregó la especificación OpenAPI **2.4.0** del SIIA para ponerla en lugar de la que usaba la app (1.2.0). Al revisarla:
+  - **No reemplaza nada:** misma URL base, mismas rutas y mismos campos en los 7 endpoints que usa la app. Es la 1.2 más endpoints nuevos.
+  - **Nuevo:** `cambiar-password.ashx`, `recuperar-password.ashx` y `restablecer-password.ashx`. Los tres existen en el servidor real (400 sin campos, 03/12/2026).
+  - **Deshabilitado:** `nip.ashx` con `accion: recuperar` responde **403** "temporalmente deshabilitado… acude al Departamento de Servicios Escolares" (comprobado el 03/12/2026). El "¿Olvidaste tu NIP?" de la app dejó de servir.
+  - También: códigos 422 y 429 con `Retry-After`, `login.ashx` en 3 modos, `formato=EXCEL` y versiones POST de las consultas. La app no los necesita.
+- **Decisión:**
+  1. **Mi perfil cambia la contraseña** con `cambiar-password.ashx` en su modo sin token (`usuario` + `passwordActual` + nueva + confirmación), igual que el NIP: un 401 es siempre contraseña equivocada y no cierra la sesión. Valida antes las reglas del SIIA: mínimo 6 caracteres, distinta de la actual e igual a la confirmación. Se quitaron el aviso y el botón al portal.
+  2. **"¿Olvidaste tu contraseña?"** en el login: CURP → `recuperar-password.ashx`. La app muestra el correo enmascarado y que el enlace vence en 20 min; la nueva contraseña se crea en la página del enlace.
+  3. **"¿Olvidaste tu NIP?"** ya no pide CURP: pide un NIP nuevo + confirmación, lo cambia con `cambio-nip.ashx` autorizando con la contraseña que el alumno escribió en el paso 1 (sigue solo en memoria) y entra verificando el NIP nuevo con el mismo `tempToken`. Si el NIP cambió pero el login no termina, lo dice para que regrese y entre con el nuevo.
+- **Sobre la seguridad (revisa DEC-049):** DEC-049 descartó esto "para no debilitar el segundo paso". Se adopta porque:
+  - El SIIA ya permite cambiar el NIP con solo la contraseña, desde su API, con o sin la app: la restricción de la app no protegía nada.
+  - Sin esto, quien olvide el NIP no tiene forma de entrar a la app ni al portal sin ir a Servicios Escolares.
+  - Si la escuela endurece `cambio-nip.ashx`, el SIIA rechazará el cambio y la app mostrará su mensaje.
+  - **Fácil de revertir:** basta con ocultar el botón en `NipSection` (`LoginScreen.kt`).
+- **Alternativas descartadas:**
+  - Bearer en `cambiar-password.ashx`: un 401 sería ambiguo (sesión vencida o contraseña incorrecta).
+  - Seguir mandando `recuperar` por si el SIIA lo reactiva: hoy siempre falla, y el alumno vería un error.
+  - Abrir `restablecer-password.ashx` dentro de la app: el enlace llega al correo y se abre en el navegador; la app no recibe el token.
+  - `login-nip.ashx` y el login con NIP sin contraseña: el alumno eligió contraseña + NIP (DEC-043).
+  - Guardar la especificación en el repositorio: solo la ve el perfil Administrador del SIIA y describe endpoints internos; el repositorio es público.
+- **Verificado:** `testDebugUnitTest` **175/175** (13 pruebas más) y `assembleDebug` de la app **2.6**, en Android Studio. SIIA real sin credenciales: los endpoints nuevos existen y `recuperar` responde 403.
+- **⏳ Sin verificar con datos reales:** cambiar la contraseña y el NIP desde el login con una cuenta real, y recibir el correo de recuperación. Tampoco se sabe si cambiar la contraseña invalida el token de la sesión: la app lo conserva.

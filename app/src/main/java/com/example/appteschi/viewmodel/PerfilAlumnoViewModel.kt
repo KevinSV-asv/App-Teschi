@@ -5,9 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.appteschi.data.FotoPerfilArchivos
 import com.example.appteschi.data.FotoPerfilStore
 import com.example.appteschi.data.UserSession
+import com.example.appteschi.service.MINIMO_PASSWORD
 import com.example.appteschi.service.SiiaAccountAuthService
 import com.example.appteschi.service.SiiaAuthService
-import com.example.appteschi.service.SiiaLoginResultado
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,14 +36,17 @@ data class PerfilAlumnoUiState(
     val seccion: SeccionSeguridad = SeccionSeguridad.TODO,
     val cambiandoNip: Boolean = false,
     val errorNip: String? = null,
-    val mensajeNip: String? = null
+    val mensajeNip: String? = null,
+    val cambiandoPassword: Boolean = false,
+    val errorPassword: String? = null,
+    val mensajePassword: String? = null
 )
 
 /**
  * Perfil del alumno: sus datos tal como los da el SIIA (de solo lectura), su foto,
  * guardada solo en el teléfono (DEC-048), y la seguridad de la cuenta (DEC-047).
- * El NIP se cambia con `nip.ashx` (`cambiar`). La API no tiene cómo cambiar la
- * contraseña: eso sigue en el portal del SIIA.
+ * El NIP se cambia con `cambio-nip.ashx` (DEC-049) y, desde la API 2.4, la contraseña
+ * con `cambiar-password.ashx` (DEC-050).
  */
 class PerfilAlumnoViewModel(
     private val siia: SiiaAuthService = SiiaAccountAuthService,
@@ -91,13 +94,13 @@ class PerfilAlumnoViewModel(
     fun errorFotoMostrado() = _uiState.update { it.copy(errorFoto = null) }
 
     /**
-     * `nip.ashx` no pide la contraseña: para que "autorizar" sea real se comprueba
-     * antes con `login.ashx`, y solo si es correcta se cambia el NIP.
+     * El SIIA autoriza con la contraseña; [nipActual] puede ir vacío ("si ya cuentas
+     * con uno"). Si responde un token renovado, la sesión pasa a usarlo.
      */
     fun cambiarNip(password: String, nipActual: String, nuevoNip: String, confirmarNip: String) {
         val error = when {
             password.isBlank() -> "Escribe tu contraseña actual para autorizar el cambio."
-            !NIP_VALIDO.matches(nipActual) -> "Escribe tu NIP actual de 4 dígitos."
+            nipActual.isNotEmpty() && !NIP_VALIDO.matches(nipActual) -> "El NIP actual debe tener 4 dígitos."
             !NIP_VALIDO.matches(nuevoNip) -> "El nuevo NIP debe tener 4 dígitos."
             nuevoNip != confirmarNip -> "Los NIP nuevos no coinciden."
             nuevoNip == nipActual -> "El nuevo NIP debe ser distinto del actual."
@@ -107,21 +110,18 @@ class PerfilAlumnoViewModel(
             _uiState.update { it.copy(errorNip = error, mensajeNip = null) }
             return
         }
-        val token = UserSession.token
-        if (token.isNullOrBlank()) {
+        val usuario = UserSession.usuario.ifBlank { UserSession.matricula }
+        if (usuario.isBlank()) {
             _uiState.update { it.copy(errorNip = "Tu sesión del SIIA terminó. Inicia sesión de nuevo.") }
             return
         }
         _uiState.update { it.copy(cambiandoNip = true, errorNip = null, mensajeNip = null) }
         viewModelScope.launch {
-            val usuario = UserSession.usuario.ifBlank { UserSession.matricula }
-            val autorizacion = siia.login(usuario, password)
-            if (autorizacion is SiiaLoginResultado.Error) {
-                _uiState.update { it.copy(cambiandoNip = false, errorNip = autorizacion.mensaje) }
-                return@launch
-            }
-            siia.cambiarNip(token, nipActual, nuevoNip, confirmarNip).fold(
-                onSuccess = { m -> _uiState.update { it.copy(cambiandoNip = false, mensajeNip = m) } },
+            siia.cambiarNip(usuario, password, nipActual.ifEmpty { null }, nuevoNip, confirmarNip).fold(
+                onSuccess = { cambio ->
+                    cambio.token?.let { UserSession.renovarToken(it, cambio.expiraEnMinutos) }
+                    _uiState.update { it.copy(cambiandoNip = false, mensajeNip = cambio.mensaje) }
+                },
                 onFailure = { e ->
                     _uiState.update { it.copy(cambiandoNip = false, errorNip = e.message ?: "No se pudo cambiar tu NIP.") }
                 }
@@ -130,6 +130,38 @@ class PerfilAlumnoViewModel(
     }
 
     fun limpiarMensajeNip() = _uiState.update { it.copy(errorNip = null, mensajeNip = null) }
+
+    /** Mismas reglas que el SIIA (mínimo 6, distinta de la actual, igual a la confirmación); el SIIA decide al final. */
+    fun cambiarPassword(passwordActual: String, nuevoPassword: String, confirmarPassword: String) {
+        val error = when {
+            passwordActual.isBlank() -> "Escribe tu contraseña actual."
+            nuevoPassword.length < MINIMO_PASSWORD -> "La nueva contraseña debe tener al menos $MINIMO_PASSWORD caracteres."
+            nuevoPassword.isBlank() -> "La nueva contraseña no puede ser solo espacios."
+            nuevoPassword == passwordActual -> "La nueva contraseña debe ser distinta de la actual."
+            nuevoPassword != confirmarPassword -> "Las contraseñas nuevas no coinciden."
+            else -> null
+        }
+        if (error != null) {
+            _uiState.update { it.copy(errorPassword = error, mensajePassword = null) }
+            return
+        }
+        val usuario = UserSession.usuario.ifBlank { UserSession.matricula }
+        if (usuario.isBlank()) {
+            _uiState.update { it.copy(errorPassword = "Tu sesión del SIIA terminó. Inicia sesión de nuevo.") }
+            return
+        }
+        _uiState.update { it.copy(cambiandoPassword = true, errorPassword = null, mensajePassword = null) }
+        viewModelScope.launch {
+            siia.cambiarPassword(usuario, passwordActual, nuevoPassword, confirmarPassword).fold(
+                onSuccess = { m -> _uiState.update { it.copy(cambiandoPassword = false, mensajePassword = m) } },
+                onFailure = { e ->
+                    _uiState.update { it.copy(cambiandoPassword = false, errorPassword = e.message ?: "No se pudo cambiar tu contraseña.") }
+                }
+            )
+        }
+    }
+
+    fun limpiarMensajePassword() = _uiState.update { it.copy(errorPassword = null, mensajePassword = null) }
 
     fun cerrarSesion() = UserSession.limpiar()
 }

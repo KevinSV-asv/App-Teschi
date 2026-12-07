@@ -11,6 +11,10 @@ import com.example.appteschi.service.SiiaNipResultado
 const val MENSAJE_SOLO_ALUMNOS =
     "Por ahora AppTESCHI es solo para alumnos. El acceso para docentes y personal administrativo llegará más adelante."
 
+/** El NIP sí cambió, pero el SIIA no dejó terminar el login con él. */
+const val NIP_CAMBIADO_SIN_ENTRAR =
+    "Tu NIP se cambió, pero no se pudo terminar de iniciar sesión. Toca \"Regresar\" y entra con tu nuevo NIP."
+
 /** Resultado de cada paso del login — decide a qué paso pasa la UI. */
 sealed class LoginResultado {
     /** Contraseña correcta: falta el NIP (o crearlo si [tieneNip] es false). */
@@ -48,7 +52,31 @@ class AuthRepository(
     suspend fun crearNip(tempToken: String, nuevoNip: String, confirmarNip: String, cuentaPaso1: CuentaSiia?): LoginResultado =
         deNip(siia.crearNip(tempToken, nuevoNip, confirmarNip, cuentaPaso1))
 
-    suspend fun recuperarNip(curp: String, usuario: String): Result<String> = siia.recuperarNip(curp, usuario)
+    /**
+     * "¿Olvidaste tu NIP?" (DEC-050). El SIIA deshabilitó recuperarlo por CURP, pero deja
+     * cambiarlo con la contraseña (`cambio-nip.ashx`, DEC-049), que el alumno acaba de
+     * escribir en el paso 1. Con el NIP nuevo se termina el login normal.
+     */
+    suspend fun restablecerNip(
+        usuario: String,
+        password: String,
+        nuevoNip: String,
+        confirmarNip: String,
+        tempToken: String,
+        cuentaPaso1: CuentaSiia?
+    ): LoginResultado {
+        val cambio = siia.cambiarNip(usuario.trim(), password, null, nuevoNip, confirmarNip)
+        cambio.exceptionOrNull()?.let { return LoginResultado.Rechazado(it.message ?: "No se pudo cambiar tu NIP.") }
+        return when (val r = deNip(siia.verificarNip(tempToken, nuevoNip, cuentaPaso1))) {
+            is LoginResultado.Rechazado ->
+                if (r.mensaje == MENSAJE_SOLO_ALUMNOS) r
+                else LoginResultado.Rechazado(NIP_CAMBIADO_SIN_ENTRAR)
+            else -> r
+        }
+    }
+
+    /** "¿Olvidaste tu contraseña?": el SIIA manda un enlace al correo de la CURP (API 2.4, DEC-050). */
+    suspend fun recuperarPassword(curp: String): Result<String> = siia.recuperarPassword(curp)
 
     private fun deNip(r: SiiaNipResultado): LoginResultado = when (r) {
         is SiiaNipResultado.Sesion -> soloAlumnos(r.sesion)

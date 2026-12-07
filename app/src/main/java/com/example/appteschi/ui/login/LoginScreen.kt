@@ -63,6 +63,7 @@ fun LoginScreen(navController: NavController) {
     var nuevoNip by remember { mutableStateOf("") }
     var confirmarNip by remember { mutableStateOf("") }
     var curp by remember { mutableStateOf("") }
+    var recuperandoPassword by remember { mutableStateOf(false) }
     var recuperandoNip by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.irAlDashboard) {
@@ -115,6 +116,9 @@ fun LoginScreen(navController: NavController) {
                             matricula = matricula,
                             password = password,
                             errorLogin = uiState.errorLogin,
+                            mensajeLogin = uiState.mensajeLogin,
+                            curp = curp,
+                            recuperando = recuperandoPassword,
                             cargando = uiState.cargando,
                             mensajeCarga = uiState.mensajeCarga,
                             onMatriculaChange = {
@@ -125,7 +129,13 @@ fun LoginScreen(navController: NavController) {
                                 password = it
                                 authViewModel.limpiarErrores()
                             },
-                            onIniciarSesion = { authViewModel.validarCredenciales(matricula, password) }
+                            onCurpChange = {
+                                curp = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(18)
+                                authViewModel.limpiarErrores()
+                            },
+                            onIniciarSesion = { authViewModel.validarCredenciales(matricula, password) },
+                            onRecuperar = { recuperandoPassword = !recuperandoPassword },
+                            onEnviarCurp = { authViewModel.recuperarPassword(curp) }
                         )
 
                         LoginPaso.NIP -> NipSection(
@@ -134,7 +144,6 @@ fun LoginScreen(navController: NavController) {
                             nip = nip,
                             nuevoNip = nuevoNip,
                             confirmarNip = confirmarNip,
-                            curp = curp,
                             recuperando = recuperandoNip,
                             cargando = uiState.cargando,
                             mensajeCarga = uiState.mensajeCarga,
@@ -143,16 +152,21 @@ fun LoginScreen(navController: NavController) {
                             onNipChange = { nip = soloDigitos(it); authViewModel.limpiarErrores() },
                             onNuevoNipChange = { nuevoNip = soloDigitos(it); authViewModel.limpiarErrores() },
                             onConfirmarNipChange = { confirmarNip = soloDigitos(it); authViewModel.limpiarErrores() },
-                            onCurpChange = { curp = it.uppercase().filter { c -> c.isLetterOrDigit() }.take(18) },
                             onEntrar = {
-                                if (uiState.tieneNip) authViewModel.verificarNip(nip)
-                                else authViewModel.crearNip(nuevoNip, confirmarNip)
+                                when {
+                                    !uiState.tieneNip -> authViewModel.crearNip(nuevoNip, confirmarNip)
+                                    recuperandoNip -> authViewModel.restablecerNip(password, nuevoNip, confirmarNip)
+                                    else -> authViewModel.verificarNip(nip)
+                                }
                             },
-                            onRecuperar = { recuperandoNip = !recuperandoNip },
-                            onEnviarCurp = { authViewModel.recuperarNip(curp) },
+                            onRecuperar = {
+                                recuperandoNip = !recuperandoNip
+                                nip = ""; nuevoNip = ""; confirmarNip = ""
+                                authViewModel.limpiarErrores()
+                            },
                             onVolver = {
                                 authViewModel.volverAlLogin()
-                                nip = ""; nuevoNip = ""; confirmarNip = ""; curp = ""
+                                nip = ""; nuevoNip = ""; confirmarNip = ""
                                 recuperandoNip = false
                             }
                         )
@@ -172,11 +186,17 @@ private fun CredencialesSection(
     matricula: String,
     password: String,
     errorLogin: String?,
+    mensajeLogin: String?,
+    curp: String,
+    recuperando: Boolean,
     cargando: Boolean,
     mensajeCarga: String?,
     onMatriculaChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
-    onIniciarSesion: () -> Unit
+    onCurpChange: (String) -> Unit,
+    onIniciarSesion: () -> Unit,
+    onRecuperar: () -> Unit,
+    onEnviarCurp: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
     Text(
@@ -225,14 +245,14 @@ private fun CredencialesSection(
     Spacer(modifier = Modifier.height(14.dp))
     Button(
         onClick = onIniciarSesion,
-        enabled = !cargando,
+        enabled = !cargando && !recuperando,
         modifier = Modifier
             .fillMaxWidth()
             .height(46.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = LoginGreenBright)
     ) {
-        if (cargando) {
+        if (cargando && !recuperando) {
             CircularProgressIndicator(
                 color = OnPrimaryWhite,
                 modifier = Modifier.size(22.dp),
@@ -245,16 +265,43 @@ private fun CredencialesSection(
         }
     }
 
-    // La contraseña es la del SIIA: se recupera en su portal, no en la app.
-    Text(
-        text = "¿Olvidaste tu contraseña? Recupérala en el portal del SIIA.",
-        fontSize = 12.sp,
-        color = TextMuted,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 10.dp)
-    )
+    // API 2.4 (DEC-050): el SIIA manda al correo un enlace de 20 min para crear otra contraseña.
+    TextButton(onClick = onRecuperar, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(top = 6.dp)) {
+        Text(
+            if (recuperando) "Ya recordé mi contraseña" else "¿Olvidaste tu contraseña?",
+            color = GreenSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium
+        )
+    }
+    if (recuperando) {
+        Text(
+            text = "Escribe tu CURP y el SIIA te enviará a tu correo institucional un enlace para crear una nueva contraseña.",
+            fontSize = 12.sp,
+            color = TextMuted,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        LoginField(
+            label = "CURP",
+            value = curp,
+            onValueChange = onCurpChange,
+            placeholder = "18 caracteres",
+            icon = Icons.Default.Badge
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onEnviarCurp,
+            enabled = !cargando,
+            modifier = Modifier.fillMaxWidth().height(42.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = GreenSecondary),
+            border = ButtonDefaults.outlinedButtonBorder.copy(width = 1.5.dp)
+        ) {
+            Text(if (cargando) (mensajeCarga ?: "Enviando…") else "Enviar enlace a mi correo", fontWeight = FontWeight.SemiBold)
+        }
+    }
+    if (mensajeLogin != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(text = mensajeLogin, fontSize = 12.sp, color = GreenPrimary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
     }
 }
 
@@ -268,7 +315,6 @@ private fun NipSection(
     nip: String,
     nuevoNip: String,
     confirmarNip: String,
-    curp: String,
     recuperando: Boolean,
     cargando: Boolean,
     mensajeCarga: String?,
@@ -277,10 +323,8 @@ private fun NipSection(
     onNipChange: (String) -> Unit,
     onNuevoNipChange: (String) -> Unit,
     onConfirmarNipChange: (String) -> Unit,
-    onCurpChange: (String) -> Unit,
     onEntrar: () -> Unit,
     onRecuperar: () -> Unit,
-    onEnviarCurp: () -> Unit,
     onVolver: () -> Unit
 ) {
     TextButton(onClick = onVolver, contentPadding = PaddingValues(0.dp)) {
@@ -291,7 +335,11 @@ private fun NipSection(
     }
 
     Text(
-        text = if (tieneNip) "NIP del SIIA" else "Crea tu NIP del SIIA",
+        text = when {
+            !tieneNip -> "Crea tu NIP del SIIA"
+            recuperando -> "Crea un NIP nuevo"
+            else -> "NIP del SIIA"
+        },
         fontSize = 22.sp,
         fontWeight = FontWeight.Bold,
         color = GreenPrimary,
@@ -301,8 +349,11 @@ private fun NipSection(
         text = buildString {
             if (nombre.isNotBlank()) append("Hola, ${nombre.trim().split(" ").first()}. ")
             append(
-                if (tieneNip) "Escribe el NIP de 4 dígitos que usas en el SIIA."
-                else "El SIIA ahora pide un NIP de 4 dígitos. Créalo una sola vez: te servirá aquí y en el SIIA."
+                when {
+                    !tieneNip -> "El SIIA ahora pide un NIP de 4 dígitos. Créalo una sola vez: te servirá aquí y en el SIIA."
+                    recuperando -> "Como ya validaste tu contraseña, puedes reemplazar tu NIP por uno nuevo. También cambia en el SIIA."
+                    else -> "Escribe el NIP de 4 dígitos que usas en el SIIA."
+                }
             )
         },
         fontSize = 13.sp,
@@ -310,7 +361,7 @@ private fun NipSection(
         modifier = Modifier.padding(top = 2.dp, bottom = 14.dp)
     )
 
-    if (tieneNip) {
+    if (tieneNip && !recuperando) {
         LoginField(
             label = "NIP",
             value = nip,
@@ -350,12 +401,19 @@ private fun NipSection(
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = LoginGreenBright)
     ) {
-        if (cargando && !recuperando) {
+        if (cargando) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = OnPrimaryWhite)
             Spacer(modifier = Modifier.width(8.dp))
             Text(mensajeCarga ?: "Verificando…")
         } else {
-            Text(if (tieneNip) "Entrar" else "Crear NIP y entrar", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                when {
+                    !tieneNip -> "Crear NIP y entrar"
+                    recuperando -> "Cambiar NIP y entrar"
+                    else -> "Entrar"
+                },
+                fontSize = 16.sp, fontWeight = FontWeight.Bold
+            )
         }
     }
 
@@ -365,32 +423,6 @@ private fun NipSection(
                 if (recuperando) "Ya recordé mi NIP" else "¿Olvidaste tu NIP?",
                 color = GreenSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium
             )
-        }
-        if (recuperando) {
-            Text(
-                text = "Escribe tu CURP y el SIIA te enviará tu NIP a tu correo institucional.",
-                fontSize = 12.sp,
-                color = TextMuted,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            LoginField(
-                label = "CURP",
-                value = curp,
-                onValueChange = onCurpChange,
-                placeholder = "18 caracteres",
-                icon = Icons.Default.Badge
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = onEnviarCurp,
-                enabled = !cargando,
-                modifier = Modifier.fillMaxWidth().height(42.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = GreenSecondary),
-                border = ButtonDefaults.outlinedButtonBorder.copy(width = 1.5.dp)
-            ) {
-                Text(if (cargando) (mensajeCarga ?: "Enviando…") else "Enviar NIP a mi correo", fontWeight = FontWeight.SemiBold)
-            }
         }
     }
 

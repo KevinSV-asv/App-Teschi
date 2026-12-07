@@ -919,3 +919,52 @@ DEC-048.
   - La foto sigue al reabrir la app y al cerrar sesión y volver a entrar.
   - Sin cierres inesperados de la app.
   - No se probó en un teléfono físico.
+
+---
+
+## v0.40 — 05/11/2026 · Cambio de NIP con `cambio-nip.ashx` — app 2.5
+
+DEC-049.
+
+| Archivo | Cambio |
+|---|---|
+| `core/config/ApiConfig.kt` | `SiiaEndpoints.cambioNip` |
+| `service/SiiaAuthService.kt` | `cambiarNip` usa `cambio-nip.ashx` con usuario y contraseña, sin Bearer; devuelve `CambioNip` con mensaje y token renovado |
+| `data/UserSession.kt` | `renovarToken`: cambia el token sin tocar los datos de la cuenta |
+| `viewmodel/PerfilAlumnoViewModel.kt` | Sin la comprobación previa con `login.ashx`; NIP actual opcional; adopta el token renovado |
+| `ui/dashboard/PerfilAlumnoScreen.kt` | Etiqueta "Si ya cuentas con uno" en el NIP actual, como en el portal |
+| `01_APIS_POSTMAN/SIIA_Alumno.postman_collection.json` | Petición 8 (comprueba sin cambiar nada) y 9 (cambia el NIP; se salta sin `confirmar_cambio_nip = SI`) |
+| `app/build.gradle.kts` | Versión **2.5** (código 8) |
+
+### Verificación
+
+- `testDebugUnitTest`: **162/162**.
+- Newman contra el SIIA falso: **30/30** sin confirmar y **34/34** con confirmación.
+- Emulador contra el SIIA falso (detalle en DEC-049). Sin cierres inesperados de la app.
+- ⏳ Falta probar con una cuenta real.
+
+---
+
+## v0.41 — 03/12/2026 · API del SIIA 2.4.0: contraseña y "¿Olvidaste tu NIP?" sin CURP — app 2.6
+
+DEC-050.
+
+| Archivo | Cambio |
+|---|---|
+| `core/config/ApiConfig.kt` | `SiiaEndpoints.cambiarPassword` y `recuperarPassword`; comentarios a la API 2.4 |
+| `service/SiiaAuthService.kt` | `cambiarPassword` (sin Bearer) y `recuperarPassword`, con mensajes para 400, 401, 403, 404, 422 y 429. Se quitó `recuperarNip`. Constante `MINIMO_PASSWORD = 6` |
+| `data/repository/AuthRepository.kt` | `restablecerNip` (cambia el NIP con la contraseña y entra con el nuevo) y `recuperarPassword`; mensaje `NIP_CAMBIADO_SIN_ENTRAR` |
+| `viewmodel/AuthViewModel.kt` | `restablecerNip` y `recuperarPassword` en lugar de `recuperarNip`; estado `mensajeLogin` |
+| `ui/login/LoginScreen.kt` | "¿Olvidaste tu contraseña?" con CURP en el paso 1; "¿Olvidaste tu NIP?" pide un NIP nuevo en lugar de la CURP |
+| `viewmodel/PerfilAlumnoViewModel.kt` | `cambiarPassword` con validación y estado propio (`cambiandoPassword`, `errorPassword`, `mensajePassword`) |
+| `ui/dashboard/PerfilAlumnoScreen.kt` | Formulario de contraseña encendido; sin aviso ni botón al portal; `MensajesFormulario` compartido con el NIP |
+| Pruebas | `SiiaHttpAuthServiceTest`, `AuthRepositoryTest`, `AuthViewModelTest`, `PerfilAlumnoViewModelTest`, `ApiConfigTest` y el fake `FakeSiiaAuthService` |
+| `.idea/runConfigurations/Pruebas_y_APK.xml` | Configuración de Android Studio que corre `testDebugUnitTest` y `assembleDebug` |
+| `app/build.gradle.kts` | Versión **2.6** (código 9) |
+
+### Verificación
+
+- `testDebugUnitTest`: **175/175**, en Android Studio.
+- `assembleDebug`: APK 2.6 generado.
+- SIIA real sin credenciales: `cambiar-password.ashx` y `recuperar-password.ashx` responden 400 sin campos; `nip.ashx` con `recuperar` responde 403.
+- ⏳ Falta instalarla en el teléfono y probar con una cuenta real.

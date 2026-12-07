@@ -39,8 +39,8 @@ android {
         applicationId    = "com.example.appteschi"
         minSdk           = 24
         targetSdk        = 35
-        versionCode      = 7
-        versionName      = "2.4"
+        versionCode      = 9
+        versionName      = "2.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // La URL del SIIA vive en ApiConfig.kt (DEC-043): ya no hay backend propio ni local.properties.
     }

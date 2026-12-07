@@ -22,7 +22,7 @@ NIP (o crear NIP)    ─► SIIA POST nip.ashx  ─► { token (480 min), usuari
 ```
 
 - **Tiene NIP:** la app pide "NIP del SIIA". **No tiene:** pide crearlo (nuevo + confirmación) con `configurar`; sirve también en el portal del SIIA.
-- **"¿Olvidaste tu NIP?":** CURP → `nip.ashx` con `accion: recuperar`. El SIIA manda el NIP al correo institucional; la app muestra el correo enmascarado solo si la CURP es de quien está entrando.
+- **"¿Olvidaste tu NIP?"** (DEC-050): el SIIA deshabilitó recuperarlo por CURP, así que la app pide un NIP nuevo + confirmación y lo cambia con `cambio-nip.ashx`, autorizando con la contraseña que el alumno acaba de escribir. Después entra verificando el NIP nuevo con el mismo `tempToken`. Si el NIP cambió pero no pudo entrar, se lo dice para que regrese y entre con el nuevo.
 - Si el paso 1 ya trae `usuario` con un tipo que no es alumno, se rechaza antes del NIP. Si no lo trae, se revisa con `usuarioInfo` del paso NIP.
 - Si el SIIA diera el token sin pedir NIP, se entra directo.
 - Los límites de intentos los pone el SIIA (429 con su mensaje).
@@ -38,18 +38,21 @@ NIP (o crear NIP)    ─► SIIA POST nip.ashx  ─► { token (480 min), usuari
 
 ## Cambiar el NIP
 
-Desde Perfil: NIP actual + nuevo + confirmación → `nip.ashx` con `accion: cambiar` y `Authorization: Bearer <token>`. Aquí un 401 puede ser "NIP actual incorrecto", así que **no** cierra la sesión.
+Desde Perfil: contraseña + NIP actual (opcional) + nuevo + confirmación → `cambio-nip.ashx` con usuario y contraseña, sin Bearer (DEC-049). Un 401 es contraseña o NIP incorrecto, así que **no** cierra la sesión.
 
 ## Contraseña
 
-Es la del SIIA: se cambia y se recupera en el portal del SIIA. La app solo lo indica con un texto.
+Es la del SIIA. Desde la app 2.6 (API 2.4, DEC-050):
+
+- **Cambiarla:** Mi perfil → `cambiar-password.ashx` con usuario y contraseña actual. Ver [[07_PerfilAlumno]].
+- **"¿Olvidaste tu contraseña?"** en el login: CURP → `recuperar-password.ashx`. El SIIA manda al correo institucional un enlace que vence en 20 min, y la nueva contraseña se crea en esa página web. La app muestra el correo enmascarado que responde el SIIA.
 
 ## Archivos
 
 | Capa | Archivos |
 |---|---|
 | UI | `ui/login/LoginScreen.kt` (`CredencialesSection`, `NipSection`) |
-| Estado | `viewmodel/AuthViewModel.kt` (`validarCredenciales`, `verificarNip`, `crearNip`, `recuperarNip`) |
+| Estado | `viewmodel/AuthViewModel.kt` (`validarCredenciales`, `verificarNip`, `crearNip`, `restablecerNip`, `recuperarPassword`) |
 | Datos | `data/repository/AuthRepository.kt`, `data/UserSession.kt`, `data/CuentaSiia.kt` |
 | Red | `service/SiiaAuthService.kt` (`SiiaHttpAuthService`), `service/AlumnoAuthHeader.kt` (`SesionAlumno`), `core/config/ApiConfig.kt` (`SiiaEndpoints`) |
 | Pruebas | `SiiaHttpAuthServiceTest` (SIIA simulado), `AuthRepositoryTest`, `AuthViewModelTest`, `UserSessionTest` |

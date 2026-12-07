@@ -15,6 +15,9 @@ import java.io.IOException
 data class SesionSiia(val token: String, val expiraEnMinutos: Int, val cuenta: CuentaSiia)
 
 /** Resultado de `POST login.ashx` sin NIP. */
+/** NIP cambiado. El SIIA entrega un [token] renovado que sustituye al de la sesión; null si no lo manda. */
+data class CambioNip(val mensaje: String, val token: String?, val expiraEnMinutos: Int)
+
 sealed class SiiaLoginResultado {
     /** Contraseña correcta: falta el NIP (o crearlo si [tieneNip] es false). [tempToken] dura 10 min. */
     data class RequiereNip(val tieneNip: Boolean, val tempToken: String, val cuenta: CuentaSiia?) : SiiaLoginResultado()
@@ -40,11 +43,17 @@ interface SiiaAuthService {
     /** Primera vez: crea el NIP y entra. */
     suspend fun crearNip(tempToken: String, nuevoNip: String, confirmarNip: String, cuentaPaso1: CuentaSiia?): SiiaNipResultado
 
-    /** El SIIA manda el NIP al correo institucional de la CURP; devuelve el mensaje para mostrar. */
-    suspend fun recuperarNip(curp: String, usuario: String): Result<String>
+    /**
+     * Cambia el NIP autorizando con la contraseña; [nipActual] es opcional, porque el alumno
+     * pudo olvidarlo (Perfil y "¿Olvidaste tu NIP?" del login, DEC-050).
+     */
+    suspend fun cambiarNip(usuario: String, password: String, nipActual: String?, nuevoNip: String, confirmarNip: String): Result<CambioNip>
 
-    /** Cambia el NIP con la sesión ya iniciada (Perfil). */
-    suspend fun cambiarNip(token: String, nipActual: String, nuevoNip: String, confirmarNip: String): Result<String>
+    /** Cambia la contraseña del SIIA (API 2.4, DEC-050); devuelve el mensaje para mostrar. */
+    suspend fun cambiarPassword(usuario: String, passwordActual: String, nuevoPassword: String, confirmarPassword: String): Result<String>
+
+    /** Pide al SIIA el enlace para crear otra contraseña, que llega al correo de la CURP; devuelve el mensaje para mostrar. */
+    suspend fun recuperarPassword(curp: String): Result<String>
 }
 
 /** Implementación real: llama directo a la API oficial del SIIA (DEC-043). */
@@ -129,51 +138,115 @@ class SiiaHttpAuthService(
             }
         }
 
-    override suspend fun recuperarNip(curp: String, usuario: String): Result<String> = withContext(Dispatchers.IO) {
-        try {
-            val r = post(endpoints.nip, JSONObject().put("accion", "recuperar").put("curp", curp.trim().uppercase()))
-            val json = r.json
-            if (r.codigo != 200 || json == null || !json.optBoolean("ok")) {
-                return@withContext Result.failure(IllegalStateException(json.mensajeSiia() ?: "No se pudo recuperar tu NIP."))
-            }
-            // El correo enmascarado solo se muestra si la CURP es de quien está iniciando sesión.
-            val dueno = json.textoONulo("usuario")
-            val esSuya = dueno == null || dueno.equals(usuario.trim(), ignoreCase = true)
-            val correo = json.textoONulo("correo")
-            Result.success(
-                if (esSuya && correo != null) "Te enviamos tu NIP a $correo"
-                else "Si la CURP es correcta, el SIIA envió tu NIP a tu correo institucional."
-            )
-        } catch (e: IOException) {
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun cambiarNip(token: String, nipActual: String, nuevoNip: String, confirmarNip: String): Result<String> =
+    /**
+     * `cambio-nip.ashx` con usuario y contraseña (DEC-049). Sin `Authorization`: con
+     * Bearer el SIIA exigiría `nipActual`, y aquí es opcional. Por eso tampoco
+     * pasa por el cliente que cierra la sesión: un 401 es contraseña incorrecta.
+     */
+    override suspend fun cambiarNip(usuario: String, password: String, nipActual: String?, nuevoNip: String, confirmarNip: String): Result<CambioNip> =
         withContext(Dispatchers.IO) {
             try {
-                val r = post(
-                    endpoints.nip,
-                    JSONObject().put("accion", "cambiar").put("nipActual", nipActual)
-                        .put("nuevoNip", nuevoNip).put("confirmarNip", confirmarNip),
-                    token = token
-                )
+                val cuerpo = JSONObject()
+                    .put("usuario", usuario)
+                    .put("password", password)
+                    .put("nuevoNip", nuevoNip)
+                    .put("confirmarNip", confirmarNip)
+                if (!nipActual.isNullOrEmpty()) cuerpo.put("nipActual", nipActual)
+                val r = post(endpoints.cambioNip, cuerpo)
                 val json = r.json
-                if (r.codigo != 200 || json == null || !json.optBoolean("ok")) {
-                    Result.failure(IllegalStateException(json.mensajeSiia() ?: "No se pudo cambiar tu NIP."))
+                if (r.codigo != 200 || json == null || okEsFalso(json)) {
+                    Result.failure(IllegalStateException(json.mensajeSiia() ?: mensajeFallaCambioNip(r.codigo)))
                 } else {
-                    Result.success(json.mensajeSiia() ?: "Tu NIP se actualizó.")
+                    Result.success(
+                        CambioNip(
+                            mensaje = json.mensajeSiia() ?: "Tu NIP se actualizó.",
+                            token = json.textoONulo("token"),
+                            expiraEnMinutos = json.optInt("expiraEnMinutos", 480)
+                        )
+                    )
                 }
             } catch (e: IOException) {
                 Result.failure(e)
             }
         }
 
+    private fun mensajeFallaCambioNip(codigo: Int): String = when (codigo) {
+        401 -> "La contraseña o el NIP actual no son correctos."
+        429 -> MENSAJE_DEMASIADOS_INTENTOS
+        else -> "No se pudo cambiar tu NIP."
+    }
+
+    /**
+     * `cambiar-password.ashx` en su modo con usuario y contraseña actual (DEC-050), igual que el
+     * cambio de NIP: sin `Authorization`, porque con Bearer un 401 podría ser la sesión vencida o la
+     * contraseña equivocada, y aquí siempre es lo segundo.
+     */
+    override suspend fun cambiarPassword(usuario: String, passwordActual: String, nuevoPassword: String, confirmarPassword: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val r = post(
+                    endpoints.cambiarPassword,
+                    JSONObject()
+                        .put("usuario", usuario)
+                        .put("passwordActual", passwordActual)
+                        .put("nuevoPassword", nuevoPassword)
+                        .put("confirmarPassword", confirmarPassword)
+                )
+                val json = r.json
+                if (r.codigo != 200 || json == null || okEsFalso(json)) {
+                    Result.failure(IllegalStateException(json.mensajeSiia() ?: mensajeFallaCambioPassword(r.codigo)))
+                } else {
+                    Result.success(json.mensajeSiia() ?: "Tu contraseña se actualizó.")
+                }
+            } catch (e: IOException) {
+                Result.failure(e)
+            }
+        }
+
+    private fun mensajeFallaCambioPassword(codigo: Int): String = when (codigo) {
+        401 -> "La contraseña actual no es correcta."
+        403 -> "Tu cuenta está inactiva en el SIIA. Acude a Servicios Escolares."
+        422 -> "La nueva contraseña debe tener al menos $MINIMO_PASSWORD caracteres, ser distinta de la actual y coincidir con la confirmación."
+        429 -> MENSAJE_DEMASIADOS_INTENTOS
+        else -> "No se pudo cambiar tu contraseña."
+    }
+
+    /** `recuperar-password.ashx`: el SIIA solo devuelve el correo enmascarado; el enlace llega ahí y vence en 20 min. */
+    override suspend fun recuperarPassword(curp: String): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val r = post(endpoints.recuperarPassword, JSONObject().put("curp", curp.trim().uppercase()))
+            val json = r.json
+            if (r.codigo != 200 || json == null || okEsFalso(json)) {
+                return@withContext Result.failure(IllegalStateException(json.mensajeSiia() ?: mensajeFallaRecuperarPassword(r.codigo)))
+            }
+            val correo = json.textoONulo("correoEnmascarado")
+            val minutos = json.optInt("expiraEnMinutos", 20).takeIf { it > 0 } ?: 20
+            Result.success(
+                if (correo != null) "Te enviamos un enlace a $correo para crear una nueva contraseña. Vence en $minutos minutos."
+                else json.mensajeSiia() ?: "El SIIA envió a tu correo institucional un enlace para crear una nueva contraseña."
+            )
+        } catch (e: IOException) {
+            Result.failure(e)
+        }
+    }
+
+    private fun mensajeFallaRecuperarPassword(codigo: Int): String = when (codigo) {
+        400 -> "La CURP debe tener 18 letras y números."
+        404 -> "No hay una cuenta con correo activo para esa CURP. Acude a Servicios Escolares."
+        429 -> "Ya pediste varios enlaces. Espera unos minutos e inténtalo de nuevo."
+        else -> "No se pudo enviar el enlace. Intenta más tarde."
+    }
+
     private fun sesionDe(json: JSONObject, cuenta: CuentaSiia?): SesionSiia? {
         val token = json.textoONulo("token") ?: return null
         return cuenta?.let { SesionSiia(token, json.optInt("expiraEnMinutos", 480), it) }
     }
 }
+
+/** Mínimo de caracteres de la contraseña del SIIA (API 2.4). */
+const val MINIMO_PASSWORD = 6
+
+private const val MENSAJE_DEMASIADOS_INTENTOS = "Demasiados intentos. Espera un momento e inténtalo de nuevo."
 
 /** La que usa la app. */
 object SiiaAccountAuthService : SiiaAuthService by SiiaHttpAuthService()

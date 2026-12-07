@@ -10,6 +10,9 @@ class ApiConfigTest {
         val e = SiiaEndpoints()
         assertEquals("https://siia.teschi.edu.mx/Teschi/api/login.ashx", e.login)
         assertEquals("https://siia.teschi.edu.mx/Teschi/api/nip.ashx", e.nip)
+        assertEquals("https://siia.teschi.edu.mx/Teschi/api/cambio-nip.ashx", e.cambioNip)
+        assertEquals("https://siia.teschi.edu.mx/Teschi/api/cambiar-password.ashx", e.cambiarPassword)
+        assertEquals("https://siia.teschi.edu.mx/Teschi/api/recuperar-password.ashx", e.recuperarPassword)
     }
 
     @Test

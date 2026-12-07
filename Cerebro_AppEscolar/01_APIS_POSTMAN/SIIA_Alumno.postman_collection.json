@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "SIIA TESCHI - Alumno (API 1.2)",
-    "description": "El mismo camino que sigue AppTESCHI, directo a la API oficial del SIIA.\n\nAntes de empezar: en la pestaña Variables de esta colección llena usuario, password y nip en la columna de valor local/actual (Current o Local value), NO en la inicial/compartida (Initial o Shared value), y guarda.\n\nCorre las peticiones en orden: 1 y 2 guardan solas el token; de la 3 a la 7 lo usan. El token dura 8 horas. Solo consulta: nada aquí escribe datos en el SIIA.\n\nLas respuestas traen tus datos reales: no las pegues en el repositorio ni en la bóveda.",
+    "description": "El mismo camino que sigue AppTESCHI, directo a la API oficial del SIIA.\n\nAntes de empezar: en la pestaña Variables de esta colección llena usuario, password y nip en la columna de valor local/actual (Current o Local value), NO en la inicial/compartida (Initial o Shared value), y guarda.\n\nCorre las peticiones en orden: 1 y 2 guardan solas el token; de la 3 a la 7 lo usan. El token dura 8 horas. De la 1 a la 8 solo consultan. La 9 CAMBIA TU NIP de verdad, y por eso se salta sola salvo que pongas confirmar_cambio_nip = SI.\n\nLas respuestas traen tus datos reales: no las pegues en el repositorio ni en la bóveda.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -49,6 +49,16 @@
       "key": "token",
       "value": "",
       "type": "secret"
+    },
+    {
+      "key": "nuevo_nip",
+      "value": "",
+      "type": "secret"
+    },
+    {
+      "key": "confirmar_cambio_nip",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -384,6 +394,122 @@
             "exec": [
               "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
               "pm.test(\"Es un PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/pdf\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Cambio de NIP: comprobar sin cambiar nada",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/cambio-nip.ashx",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "cambio-nip.ashx"
+          ]
+        },
+        "description": "NUEVO. Comprueba que el endpoint responde sin tocar tu NIP: manda un NIP nuevo y una confirmación distintos, así que el SIIA debe rechazarlo. Usa tu usuario y contraseña, igual que la app.",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"usuario\": \"{{usuario}}\",\n  \"password\": \"{{password}}\",\n  \"nuevoNip\": \"1234\",\n  \"confirmarNip\": \"4321\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json();",
+              "pm.test(\"Rechaza los NIP que no coinciden (400 o 422)\", () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+              "pm.test(\"No entrega token\", () => pm.expect(r.token || \"\").to.eql(\"\"));",
+              "pm.test(\"Explica el motivo\", () => pm.expect(r.mensaje).to.be.a(\"string\").and.not.empty);",
+              "console.log(\"[SIIA] Tu NIP no cambio. HTTP \" + pm.response.code);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "9. Cambiar NIP (CAMBIA TU NIP REAL)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/cambio-nip.ashx",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "cambio-nip.ashx"
+          ]
+        },
+        "description": "NUEVO. Lo que hace el botón \"Actualizar NIP de Seguridad\" de la app: autoriza con usuario y contraseña. CAMBIA TU NIP de verdad, también en el portal del SIIA. Para correrla, llena nuevo_nip y pon confirmar_cambio_nip = SI; si no, se salta. Al terminar guarda el token renovado y el NIP nuevo en las variables, y borra la confirmación.",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"usuario\": \"{{usuario}}\",\n  \"password\": \"{{password}}\",\n  \"nipActual\": \"{{nip}}\",\n  \"nuevoNip\": \"{{nuevo_nip}}\",\n  \"confirmarNip\": \"{{nuevo_nip}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.variables.get(\"confirmar_cambio_nip\") !== \"SI\") {",
+              "    console.log(\"[SIIA] Omitida: esta peticion cambia tu NIP. Para correrla pon confirmar_cambio_nip = SI.\");",
+              "    pm.execution.skipRequest();",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const r = pm.response.json();",
+              "pm.test(\"Responde 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"El SIIA confirma el cambio\", () => pm.expect(r.ok).to.eql(true));",
+              "pm.test(\"Entrega un token renovado\", () => pm.expect(r.token).to.be.a(\"string\").and.not.empty);",
+              "pm.test(\"El token dura 480 minutos\", () => pm.expect(r.expiraEnMinutos).to.eql(480));",
+              "if (pm.response.code === 200 && r.token) {",
+              "    pm.collectionVariables.set(\"token\", r.token);",
+              "    pm.collectionVariables.set(\"nip\", pm.variables.get(\"nuevo_nip\"));",
+              "    console.log(\"[SIIA] NIP cambiado. Las variables nip y token ya estan al dia.\");",
+              "}",
+              "pm.collectionVariables.set(\"confirmar_cambio_nip\", \"\");"
             ]
           }
         }

@@ -1,10 +1,7 @@
 package com.example.appteschi.ui.dashboard
 
 import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import android.graphics.BitmapFactory
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Person
@@ -58,7 +54,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -98,7 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.appteschi.Routes
-import com.example.appteschi.core.config.ApiConfig
+import com.example.appteschi.service.MINIMO_PASSWORD
 import com.example.appteschi.ui.theme.BackgroundLight
 import com.example.appteschi.ui.theme.DarkSurface
 import com.example.appteschi.ui.theme.ErrorContainer
@@ -109,14 +104,12 @@ import com.example.appteschi.ui.theme.LoginGreenBright
 import com.example.appteschi.ui.theme.LoginInk
 import com.example.appteschi.ui.theme.OnSecurityBlue
 import com.example.appteschi.ui.theme.OnSuccessContainer
-import com.example.appteschi.ui.theme.OnWarningContainer
 import com.example.appteschi.ui.theme.SecurityBlueContainer
 import com.example.appteschi.ui.theme.SecurityTeal
 import com.example.appteschi.ui.theme.SlateBorder
 import com.example.appteschi.ui.theme.SlateSurface
 import com.example.appteschi.ui.theme.SuccessContainer
 import com.example.appteschi.ui.theme.TextMuted
-import com.example.appteschi.ui.theme.WarningContainer
 import com.example.appteschi.viewmodel.PerfilAlumnoUiState
 import com.example.appteschi.viewmodel.PerfilAlumnoViewModel
 import com.example.appteschi.viewmodel.SeccionSeguridad
@@ -189,7 +182,14 @@ fun PerfilAlumnoScreen(
                 EncabezadoSeguridad()
                 SelectorSeccion(uiState.seccion, viewModel::seleccionarSeccion)
                 if (uiState.seccion != SeccionSeguridad.NIP) {
-                    TarjetaContrasena(uiState.matricula, onAbrirPortal = { abrirPortal(contexto) })
+                    TarjetaContrasena(
+                        matricula = uiState.matricula,
+                        cambiando = uiState.cambiandoPassword,
+                        error = uiState.errorPassword,
+                        exito = uiState.mensajePassword,
+                        onCambiar = viewModel::cambiarPassword,
+                        onLimpiarMensaje = viewModel::limpiarMensajePassword
+                    )
                 }
                 if (uiState.seccion != SeccionSeguridad.CONTRASENA) {
                     TarjetaNip(
@@ -224,14 +224,6 @@ fun PerfilAlumnoScreen(
                 }
             }
         }
-    }
-}
-
-private fun abrirPortal(contexto: Context) {
-    try {
-        contexto.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ApiConfig.SIIA_PORTAL_URL)))
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(contexto, "No tienes un navegador para abrir el portal del SIIA.", Toast.LENGTH_LONG).show()
     }
 }
 
@@ -425,13 +417,27 @@ private fun OpcionSeccion(etiqueta: String, icono: ImageVector, elegida: Boolean
     }
 }
 
-/**
- * La API del SIIA no tiene cómo cambiar la contraseña, así que el formulario va
- * apagado para que nadie la escriba en un campo que no hace nada. Cuando exista
- * el endpoint solo hay que encender los campos y conectar el botón.
- */
+/** Cambio de contraseña con `cambiar-password.ashx` de la API 2.4 (DEC-050). Antes llevaba al portal. */
 @Composable
-private fun TarjetaContrasena(matricula: String, onAbrirPortal: () -> Unit) {
+private fun TarjetaContrasena(
+    matricula: String,
+    cambiando: Boolean,
+    error: String?,
+    exito: String?,
+    onCambiar: (String, String, String) -> Unit,
+    onLimpiarMensaje: () -> Unit
+) {
+    // Los secretos solo viven aquí mientras se escriben: nunca en estado guardado.
+    var actual by remember { mutableStateOf("") }
+    var nueva by remember { mutableStateOf("") }
+    var confirmar by remember { mutableStateOf("") }
+
+    LaunchedEffect(exito) {
+        if (exito != null) {
+            actual = ""; nueva = ""; confirmar = ""
+        }
+    }
+
     Tarjeta {
         EncabezadoTarjeta(
             icono = Icons.Outlined.Key,
@@ -440,41 +446,50 @@ private fun TarjetaContrasena(matricula: String, onAbrirPortal: () -> Unit) {
             titulo = "Contraseña de Acceso",
             subtitulo = "Actualiza tu clave de acceso al portal institucional"
         )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(WarningContainer)
-                .padding(12.dp)
-        ) {
-            Text(
-                "El SIIA todavía no permite cambiar la contraseña desde la app. Por ahora hazlo en su portal.",
-                color = OnWarningContainer,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onAbrirPortal,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, OnWarningContainer),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, tint = OnWarningContainer, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Abrir portal del SIIA", color = OnWarningContainer, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
         CampoSeguridad("Usuario actual", matricula, "", Icons.Outlined.Person, habilitado = false, secreto = false)
-        CampoSeguridad("Contraseña actual", "", "Ingresa tu contraseña actual", Icons.Outlined.Lock, habilitado = false)
+        CampoSeguridad("Contraseña actual", actual, "Ingresa tu contraseña actual", Icons.Outlined.Lock) {
+            actual = it; onLimpiarMensaje()
+        }
         HorizontalDivider(color = SlateBorder)
-        CampoSeguridad("Nueva contraseña", "", "Mínimo 9 caracteres", Icons.Outlined.Shield, habilitado = false)
-        CampoSeguridad("Confirmar nueva contraseña", "", "Confirma la nueva contraseña", Icons.Outlined.TaskAlt, habilitado = false)
+        CampoSeguridad("Nueva contraseña", nueva, "Mínimo $MINIMO_PASSWORD caracteres", Icons.Outlined.Shield) {
+            nueva = it; onLimpiarMensaje()
+        }
+        CampoSeguridad("Confirmar nueva contraseña", confirmar, "Confirma la nueva contraseña", Icons.Outlined.TaskAlt) {
+            confirmar = it; onLimpiarMensaje()
+        }
         Requisitos(
             "Requisitos de la contraseña:",
-            listOf("Al menos 9 caracteres de longitud", "Debe coincidir exactamente con la confirmación")
+            listOf(
+                "Al menos $MINIMO_PASSWORD caracteres de longitud",
+                "Distinta de la contraseña actual",
+                "Debe coincidir exactamente con la confirmación"
+            )
         )
-        BotonActualizar("Actualizar Contraseña", GreenPrimary, habilitado = false, cargando = false) {}
+        MensajesFormulario(error, exito)
+        BotonActualizar("Actualizar Contraseña", GreenPrimary, habilitado = !cambiando, cargando = cambiando) {
+            onCambiar(actual, nueva, confirmar)
+        }
+    }
+}
+
+/** Error en rojo o confirmación en verde debajo de un formulario de seguridad. */
+@Composable
+private fun MensajesFormulario(error: String?, exito: String?) {
+    if (error != null) {
+        Text(error, color = ErrorRed, fontSize = 12.sp)
+    }
+    if (exito != null) {
+        Text(
+            exito,
+            color = OnSuccessContainer,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(SuccessContainer)
+                .padding(10.dp)
+        )
     }
 }
 
@@ -510,7 +525,7 @@ private fun TarjetaNip(
         CampoSeguridad("Contraseña actual para autorizar", password, "Ingresa tu contraseña actual", Icons.Outlined.Lock) {
             password = it; onLimpiarMensaje()
         }
-        CampoSeguridad("NIP actual de 4 dígitos", nipActual, "••••", Icons.Outlined.ErrorOutline, esNip = true) {
+        CampoSeguridad("NIP actual de 4 dígitos", nipActual, "••••", Icons.Outlined.ErrorOutline, esNip = true, nota = "Si ya cuentas con uno") {
             nipActual = it; onLimpiarMensaje()
         }
         HorizontalDivider(color = SlateBorder)
@@ -524,22 +539,7 @@ private fun TarjetaNip(
             "Requisitos del NIP de seguridad:",
             listOf("Exactamente 4 dígitos numéricos (0 al 9)", "Clave personal e intransferible")
         )
-        if (error != null) {
-            Text(error, color = ErrorRed, fontSize = 12.sp)
-        }
-        if (exito != null) {
-            Text(
-                exito,
-                color = OnSuccessContainer,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SuccessContainer)
-                    .padding(10.dp)
-            )
-        }
+        MensajesFormulario(error, exito)
         BotonActualizar("Actualizar NIP de Seguridad", SecurityTeal, habilitado = !cambiando, cargando = cambiando) {
             onCambiar(password, nipActual, nuevoNip, confirmarNip)
         }
@@ -613,17 +613,27 @@ private fun CampoSeguridad(
     habilitado: Boolean = true,
     secreto: Boolean = true,
     esNip: Boolean = false,
+    nota: String? = null,
     onCambio: (String) -> Unit = {}
 ) {
     var visible by remember { mutableStateOf(false) }
     Column {
-        Text(
-            etiqueta.uppercase(),
-            color = LoginInk,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
+        Row(modifier = Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(etiqueta.uppercase(), color = LoginInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            if (nota != null) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    nota,
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(SlateSurface)
+                        .border(1.dp, SlateBorder, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
+        }
         OutlinedTextField(
             value = valor,
             onValueChange = { nuevo -> onCambio(if (esNip) nuevo.filter(Char::isDigit).take(4) else nuevo) },

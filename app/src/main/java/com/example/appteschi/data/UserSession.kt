@@ -78,6 +78,13 @@ object UserSession {
         guardar()
     }
 
+    /** Sustituye el token por uno renovado sin tocar los datos de la cuenta (p. ej. al cambiar el NIP). */
+    fun renovarToken(token: String, expiraEnMinutos: Int, ahora: Long = System.currentTimeMillis()) {
+        this.token = token
+        tokenExpiraEn = if (expiraEnMinutos > 0) ahora + expiraEnMinutos * 60_000L else 0L
+        guardar()
+    }
+
     /** true si hay token y no ha vencido. */
     fun sesionVigente(ahora: Long = System.currentTimeMillis()): Boolean =
         !token.isNullOrBlank() && (tokenExpiraEn == 0L || ahora < tokenExpiraEn - MARGEN_EXPIRACION_MS)

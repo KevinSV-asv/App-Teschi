@@ -74,6 +74,26 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun `restablecer NIP lo cambia sin NIP actual y entra verificando el nuevo`() = runTest {
+        val siia = FakeSiiaAuthService(resultadoNip = SiiaNipResultado.Sesion(sesionDePrueba()))
+        val r = AuthRepository(siia).restablecerNip(" 2099000001 ", "secreta", "5678", "5678", "temp-1", cuentaDePrueba())
+        assertTrue(r is LoginResultado.Sesion)
+        assertEquals("2099000001", siia.ultimoUsuarioCambiar)
+        assertEquals(null, siia.ultimoNipActualCambiar)
+        assertEquals("temp-1", siia.ultimoTempToken)
+        assertEquals("5678", siia.ultimoNip)
+    }
+
+    @Test
+    fun `restablecer NIP no deja entrar a quien no es alumno`() = runTest {
+        val siia = FakeSiiaAuthService(resultadoNip = SiiaNipResultado.Sesion(sesionDePrueba("P")))
+        assertEquals(
+            LoginResultado.Rechazado(MENSAJE_SOLO_ALUMNOS),
+            AuthRepository(siia).restablecerNip("2099000001", "secreta", "5678", "5678", "temp-1", null)
+        )
+    }
+
+    @Test
     fun `crear NIP usa configurar y entra`() = runTest {
         val siia = FakeSiiaAuthService(resultadoNip = SiiaNipResultado.Sesion(sesionDePrueba()))
         val r = AuthRepository(siia).crearNip("temp-2", "4321", "4321", null)

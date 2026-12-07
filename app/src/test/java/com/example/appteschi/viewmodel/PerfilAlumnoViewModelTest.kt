@@ -1,7 +1,7 @@
 package com.example.appteschi.viewmodel
 
 import com.example.appteschi.data.UserSession
-import com.example.appteschi.service.SiiaLoginResultado
+import com.example.appteschi.service.CambioNip
 import com.example.appteschi.testutil.FakeFotoPerfilStore
 import com.example.appteschi.testutil.FakeSiiaAuthService
 import com.example.appteschi.testutil.cuentaDePrueba
@@ -45,42 +45,72 @@ class PerfilAlumnoViewModelTest {
         assertEquals("a***o@teschi.edu.mx", e.correo)
     }
 
-    private val contrasenaCorrecta = SiiaLoginResultado.RequiereNip(tieneNip = true, tempToken = "temporal", cuenta = null)
-
     @Test
-    fun `cambiar NIP autoriza con la contrasena y manda el token de la sesion`() = runTest {
-        val siia = FakeSiiaAuthService(resultado = contrasenaCorrecta)
+    fun `cambiar NIP manda el usuario y la contrasena al SIIA`() = runTest {
+        val siia = FakeSiiaAuthService()
         val vm = PerfilAlumnoViewModel(siia)
         vm.cambiarNip("secreto", "1234", "5678", "5678")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(1, siia.llamadas)
-        assertEquals("token-de-prueba", siia.ultimoTokenCambiar)
+        assertEquals(1, siia.llamadasCambiar)
+        assertEquals(0, siia.llamadas)
+        assertEquals("2099000001", siia.ultimoUsuarioCambiar)
+        assertEquals("secreto", siia.ultimaPasswordCambiar)
+        assertEquals("1234", siia.ultimoNipActualCambiar)
         assertEquals("5678", siia.ultimoNuevoNip)
         assertEquals("Tu NIP se actualizó.", vm.uiState.value.mensajeNip)
         assertFalse(vm.uiState.value.cambiandoNip)
     }
 
     @Test
-    fun `con la contrasena incorrecta no cambia el NIP`() = runTest {
-        val siia = FakeSiiaAuthService(resultado = SiiaLoginResultado.Error("Usuario o password incorrectos."))
+    fun `el NIP actual es opcional`() = runTest {
+        val siia = FakeSiiaAuthService()
+        val vm = PerfilAlumnoViewModel(siia)
+        vm.cambiarNip("secreto", "", "5678", "5678")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(siia.ultimoNipActualCambiar)
+        assertEquals("Tu NIP se actualizó.", vm.uiState.value.mensajeNip)
+    }
+
+    @Test
+    fun `la sesion pasa a usar el token renovado`() = runTest {
+        val vm = PerfilAlumnoViewModel(FakeSiiaAuthService())
+        vm.cambiarNip("secreto", "1234", "5678", "5678")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("token-renovado", UserSession.token)
+        assertEquals("2099000001", UserSession.matricula)
+    }
+
+    @Test
+    fun `si el SIIA no manda token se conserva el de la sesion`() = runTest {
+        val siia = FakeSiiaAuthService(resultadoCambiar = Result.success(CambioNip("Listo.", null, 480)))
+        val vm = PerfilAlumnoViewModel(siia)
+        vm.cambiarNip("secreto", "1234", "5678", "5678")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("token-de-prueba", UserSession.token)
+        assertEquals("Listo.", vm.uiState.value.mensajeNip)
+    }
+
+    @Test
+    fun `si el SIIA rechaza el cambio se muestra su mensaje y no se toca la sesion`() = runTest {
+        val siia = FakeSiiaAuthService(resultadoCambiar = Result.failure(IllegalStateException("Usuario o password incorrectos.")))
         val vm = PerfilAlumnoViewModel(siia)
         vm.cambiarNip("mala", "1234", "5678", "5678")
         dispatcher.scheduler.advanceUntilIdle()
-        assertNull(siia.ultimoTokenCambiar)
         assertEquals("Usuario o password incorrectos.", vm.uiState.value.errorNip)
         assertNull(vm.uiState.value.mensajeNip)
         assertFalse(vm.uiState.value.cambiandoNip)
+        assertEquals("token-de-prueba", UserSession.token)
     }
 
     @Test
     fun `valida los datos antes de llamar al SIIA`() = runTest {
-        val siia = FakeSiiaAuthService(resultado = contrasenaCorrecta)
+        val siia = FakeSiiaAuthService()
         val vm = PerfilAlumnoViewModel(siia)
 
         vm.cambiarNip(" ", "1234", "5678", "5678")
         assertEquals("Escribe tu contraseña actual para autorizar el cambio.", vm.uiState.value.errorNip)
         vm.cambiarNip("secreto", "12", "5678", "5678")
-        assertEquals("Escribe tu NIP actual de 4 dígitos.", vm.uiState.value.errorNip)
+        assertEquals("El NIP actual debe tener 4 dígitos.", vm.uiState.value.errorNip)
         vm.cambiarNip("secreto", "1234", "56", "56")
         assertEquals("El nuevo NIP debe tener 4 dígitos.", vm.uiState.value.errorNip)
         vm.cambiarNip("secreto", "1234", "5678", "8765")
@@ -89,20 +119,54 @@ class PerfilAlumnoViewModelTest {
         assertEquals("El nuevo NIP debe ser distinto del actual.", vm.uiState.value.errorNip)
 
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals(0, siia.llamadas)
-        assertNull(siia.ultimoTokenCambiar)
+        assertEquals(0, siia.llamadasCambiar)
     }
 
     @Test
-    fun `si el SIIA rechaza el NIP actual se muestra su mensaje`() = runTest {
-        val siia = FakeSiiaAuthService(
-            resultado = contrasenaCorrecta,
-            resultadoCambiar = Result.failure(IllegalStateException("El NIP actual no es correcto."))
-        )
+    fun `cambiar contrasena manda usuario, actual y nueva al SIIA`() = runTest {
+        val siia = FakeSiiaAuthService()
         val vm = PerfilAlumnoViewModel(siia)
-        vm.cambiarNip("secreto", "0000", "5678", "5678")
+        vm.cambiarPassword("actual-1", "nueva-123", "nueva-123")
         dispatcher.scheduler.advanceUntilIdle()
-        assertEquals("El NIP actual no es correcto.", vm.uiState.value.errorNip)
+        assertEquals(1, siia.llamadasCambiarPassword)
+        assertEquals("2099000001", siia.ultimoUsuarioPassword)
+        assertEquals("actual-1", siia.ultimaPasswordActual)
+        assertEquals("nueva-123", siia.ultimoNuevoPassword)
+        assertEquals("Contraseña actualizada correctamente.", vm.uiState.value.mensajePassword)
+        assertNull(vm.uiState.value.errorPassword)
+        assertFalse(vm.uiState.value.cambiandoPassword)
+        assertEquals("token-de-prueba", UserSession.token)
+    }
+
+    @Test
+    fun `cambiar contrasena valida como el SIIA antes de llamarlo`() = runTest {
+        val siia = FakeSiiaAuthService()
+        val vm = PerfilAlumnoViewModel(siia)
+
+        vm.cambiarPassword(" ", "nueva-123", "nueva-123")
+        assertEquals("Escribe tu contraseña actual.", vm.uiState.value.errorPassword)
+        vm.cambiarPassword("actual-1", "corta", "corta")
+        assertEquals("La nueva contraseña debe tener al menos 6 caracteres.", vm.uiState.value.errorPassword)
+        vm.cambiarPassword("actual-1", "actual-1", "actual-1")
+        assertEquals("La nueva contraseña debe ser distinta de la actual.", vm.uiState.value.errorPassword)
+        vm.cambiarPassword("actual-1", "nueva-123", "nueva-321")
+        assertEquals("Las contraseñas nuevas no coinciden.", vm.uiState.value.errorPassword)
+
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, siia.llamadasCambiarPassword)
+    }
+
+    @Test
+    fun `si el SIIA rechaza la contrasena se muestra su mensaje`() = runTest {
+        val siia = FakeSiiaAuthService(resultadoCambiarPassword = Result.failure(IllegalStateException("La contraseña actual es incorrecta.")))
+        val vm = PerfilAlumnoViewModel(siia)
+        vm.cambiarPassword("mala-123", "nueva-123", "nueva-123")
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("La contraseña actual es incorrecta.", vm.uiState.value.errorPassword)
+        assertNull(vm.uiState.value.mensajePassword)
+        assertFalse(vm.uiState.value.cambiandoPassword)
+        vm.limpiarMensajePassword()
+        assertNull(vm.uiState.value.errorPassword)
     }
 
     @Test
